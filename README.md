@@ -4,7 +4,7 @@
 
 Forecasts tomorrow's German power **load** and **price** every day, then scores itself against a public baseline.
 
-**[Open the app](https://german-load-forecast-v1.streamlit.app/)** (it can need a minute to wake up)
+**[Open the interactive chart](https://connectashish028.github.io/german-day-ahead-forecast/)** · [Full app](https://german-load-forecast-v1.streamlit.app/) (it can need a minute to wake up)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/latest-dark.svg">
@@ -16,24 +16,25 @@ Forecasts tomorrow's German power **load** and **price** every day, then scores 
   <img src="docs/images/record-light.svg" alt="Average error per month since May 2026, model against baseline, for load and price" width="100%">
 </picture>
 
-| Load error against the grid operator | Price error against "same as the day before" | Battery value from the price forecast |
+| Load error against the grid operator | Price error against "same as the day before" | P10–P90 band |
 |---|---|---|
-| **9 % lower** | **15 % lower** | **97 %** of the best possible |
-| Daily record, 18 May to 27 December 2026. In the test: 21 % lower, 70 sampled days. | Daily record, 18 May to 27 December 2026. In the test: 52 % lower, 60 days. | 10 MW / 20 MWh, 60 test days. Upper bound: no wear, no fees. |
+| **3 % lower** | **16 % higher** | **70 %** load, **74 %** price |
+| 18 May to 27 December 2026. The model is a little better than the public forecast. | 18 May to 27 December 2026. The model does not beat this simple rule yet. | Share of actual values inside the band. It should be 80 %. |
 
 ## How it works
 
 - Takes public data from SMARD: load, prices, and the grid operators' forecasts of load, wind and solar power.
-- Takes the auction deadline as the cut-off: 12:00 German time on the day before delivery. It uses no load or price from after the cut-off. [A test](tests/test_no_leakage.py) checks this.
+- Takes the auction deadline as the cut-off: 12:00 German time on the day before delivery. It uses no load or price from after the cut-off. [A test](tests/test_no_leakage.py) checks this. For the record above, it also uses no wind or solar forecast from after the cut-off.
 - XGBoost gives a middle value and a P10–P90 band for each quarter hour.
 - The load model predicts the error of the grid operator's forecast. The price model predicts the price itself.
 - A daily GitHub Action updates the data, scores the last day and redraws the charts.
 
 ## Limits
 
-- The P10–P90 band is too narrow. It should hold 80 % of the values. From 18 May to 27 December 2026 it held 66 % for load and 68 % for price.
-- The price model was worse than the baseline in October and November 2026.
-- The daily record is not a log of forecasts from before the auction. The daily job often runs after the auction, and the wind and solar forecast that the price model uses can appear after 12:00.
+- The price model needs the grid operators' wind and solar forecast for the next day. SMARD gets it at about 18:00, six hours after the auction. Without it, the price error was higher than the baseline in every month.
+- The P10–P90 band is too narrow.
+- The record is calculated after delivery, with only the inputs that are public before the auction. It is not a log of sent forecasts.
+- The app and the images under "Tomorrow's forecast" use the newest data, so an evening run already has the wind and solar forecast.
 - Day-ahead market only: no intraday, no balancing energy.
 
 ## More
@@ -48,6 +49,14 @@ Forecasts tomorrow's German power **load** and **price** every day, then scores 
 
 <details>
 <summary><b>Model results and method</b></summary>
+
+The test results in this section are too good for the auction. They use the wind, solar and residual load forecasts that SMARD gets in the evening. The same tests with only the inputs from before the auction give:
+
+| | With the evening forecasts | Before the auction |
+|---|---|---|
+| Load error against the grid operator, 70 days | 21 % lower | 14 % lower |
+| Price error against the day before, March and April 2026 | 52 % lower | 12 % higher |
+| Battery test, share of the best possible | 97 % | 87 % (day before: 81 %) |
 
 ### Load
 
@@ -77,9 +86,9 @@ The production model is XGBoost. The LSTM versions below show how the features c
 | **v4** | + Engineered `vre_to_load_ratio` / `vre_percentile`; 3× weight on holidays + Sundays; 0.5× weight on 2022–2023 | **+36 % MAE vs naive on average, +60 % on the worst 10 % of days** |
 | v4 + clip | Domain-rule shift on holiday × top-1 % VRE days, calibrated on 2024–2025 (the M10 patch) | May 1, 2026 (−500 €/MWh): MAE 81.8 → 72.8 |
 
-**Battery test.** A 10 MW / 20 MWh battery trades on the middle forecast of each day. It earns 96.9 % of the best possible day-ahead revenue. With "same price as the day before" it earns 81.8 %. The difference is EUR 62,000 over 60 days.
+**Battery test.** A 10 MW / 20 MWh battery trades on the middle forecast of each day. It earns 96.9 % of the best possible day-ahead revenue. With "same price as the day before" it earns 81.8 %. The test does not limit the state of charge, so a real battery cannot follow these schedules. Read the numbers as a comparison of price signals, not as income.
 
-The test files hold 29 March 2026 twice, the second time as 30 March, because of a clock-change error that is now corrected. The numbers in this README leave out the second copy. The LSTM table above still includes it.
+The test files hold 29 March 2026 twice, the second time as 30 March, because of a clock-change error that is now corrected.
 
 </details>
 
@@ -122,7 +131,7 @@ flowchart LR
 The artifact is intentionally focused. Naming what it does not model is part of the read:
 
 - **Markets in scope:** EPEX day-ahead spot only. Continuous intraday and balancing / imbalance markets are not modeled. The same machinery (feature pipeline, quantile heads, leakage tests, drift monitor) extends to intraday with a finer re-issue cadence and intraday-specific features (NWP updates landing through the day, recent imbalance signals).
-- **Dispatch policy:** a greedy ranking heuristic (charge the cheapest 24 quarter-hours, discharge the priciest 24), recomputed independently each delivery day — **not an optimiser**. The schedule is not constrained to a realizable state-of-charge path, so the **absolute € is an upper bound**; the **% of perfect-foresight is policy-invariant** (oracle, naive, and model all run the identical greedy, so the ratio is robust). On this holdout the greedy equals the true LP optimum under the 3-cycle cap. No cycling-degradation cost, no market-impact penalty — the battery is a price-taker. Risk-aware position sizing + an SoC-constrained dispatch are the named next milestones.
+- **Dispatch policy:** a greedy ranking heuristic (charge the cheapest 24 quarter-hours, discharge the priciest 24), recomputed independently each delivery day — **not an optimiser**. The schedule is not constrained to a realizable state-of-charge path, so the **absolute € is an upper bound**; the **% of perfect-foresight is policy-invariant** (oracle, naive, and model all run the identical greedy, so the ratio is robust). No cycling-degradation cost, no market-impact penalty — the battery is a price-taker. Risk-aware position sizing + an SoC-constrained dispatch are the named next milestones.
 - **Forecasting cadence:** single issue at D-1 12:00 Berlin. No intraday re-forecast as new NWP arrives.
 - **Revenue stack:** energy arbitrage only. FCR / aFRR / mFRR (capacity + activation) typically dominate a German BESS's actual revenue and are not modeled here.
 
@@ -185,6 +194,7 @@ model_checkpoints/
   xgboost_price_v1/    # price model (production)
   lstm_quantile_v1/    # LSTM load — comparison baseline
   price_quantile_v4/   # LSTM price — comparison baseline (with extreme_clip.json from M10 era)
+docs/index.html        # interactive chart (GitHub Pages)
 docs/data/days.json    # forecast, actual values and baseline per day since May 2026
 backtest_results/      # holdout CSVs + battery-dispatch P&L + drift_log.csv (live trace)
 ```

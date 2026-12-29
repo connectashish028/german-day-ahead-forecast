@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>German day-ahead forecast</title>
+<meta name="description" content="Pick any day since May 2026. See what the model expected for German power load and price, and what happened.">
+<style>
+:root { color-scheme: light dark; --page: #f4f6f8; --card: #fff; --line: #dfe4e9; --ink: #16202c; --muted: #5b6672; --grid: #e6e9ed; --axis: #b9c0c8; --model: #257de0; --base: #8a94a0; --bar: #a9b2bc; --link: #1b64be; }
+@media (prefers-color-scheme: dark) { :root { --page: #0d1117; --card: #151b23; --line: #2b3138; --ink: #efefef; --muted: #a5adb6; --grid: #2b3138; --axis: #4b535c; --model: #58a3f3; --base: #8b949e; --bar: #6e7781; --link: #58a3f3; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 40px; display: grid; gap: 16px; }
+main > * { min-width: 0; }
+h1 { margin: 0; font-size: 28px; line-height: 1.2; }
+h2 { margin: 0; font-size: 18px; }
+p { margin: 0; }
+a { color: var(--link); }
+[hidden] { display: none !important; }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px; }
+.card > * { min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+button { min-height: 44px; min-width: 44px; padding: 0 14px; border: 1px solid var(--axis); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--card); }
+button:disabled { opacity: .45; cursor: default; }
+input[type="range"] { width: 100%; height: 32px; margin: 0; accent-color: var(--model); }
+#date { font-size: 19px; min-width: 9.5em; }
+#chart { display: block; width: 100%; touch-action: pan-y; }
+#chart text { font-size: 13px; fill: var(--muted); }
+#chart .strong { fill: var(--ink); font-weight: 600; }
+.key { display: inline-block; width: 22px; vertical-align: middle; margin-right: 6px; border-top: 3px solid; }
+.key.band { height: 12px; border: 0; background: var(--model); opacity: .25; }
+#months { display: grid; grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: 8px; }
+#months button { display: grid; gap: 6px; padding: 10px; text-align: left; font-weight: 400; font-size: 14px; }
+#months button[aria-current="true"] { border-color: var(--ink); }
+.bars { display: flex; align-items: flex-end; gap: 3px; height: 80px; border-bottom: 1px solid var(--axis); }
+.bars i { width: 20px; border-radius: 3px 3px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <header class="row" style="justify-content: space-between">
+    <div>
+      <h1>German day-ahead forecast</h1>
+      <p class="muted">Pick any day since May 2026. See what the model expected and what happened.</p>
+    </div>
+    <p><a href="https://github.com/connectashish028/german-day-ahead-forecast#readme">README</a> &nbsp; <a href="https://german-load-forecast-v1.streamlit.app/">Full app</a></p>
+  </header>
+  <noscript><p>The interactive chart needs JavaScript. This is the latest day.</p><img src="images/latest-light.svg" alt="Forecast and actual values of the latest complete day" width="100%"></noscript>
+  <p id="message" role="status"></p>
+  <div id="app" hidden style="display: contents">
+    <section class="card" aria-label="One day">
+      <div class="row">
+        <span class="row" style="gap: 8px"><button type="button" id="load">Load</button><button type="button" id="price">Price</button></span>
+        <span class="row" style="gap: 8px"><button type="button" id="prev" aria-label="Previous day">‹</button><button type="button" id="next" aria-label="Next day">›</button></span>
+        <strong id="date" aria-live="polite"></strong>
+        <button type="button" id="latest">Latest complete day</button>
+      </div>
+      <input type="range" id="slider" min="0" aria-label="Day">
+      <p class="row small">
+        <span><span class="key" style="border-color: var(--ink)"></span>Actual</span>
+        <span><span class="key" style="border-color: var(--model)"></span>Model</span>
+        <span><span class="key band"></span>P10–P90 band</span>
+        <span><span class="key" style="border-color: var(--base); border-top-style: dashed"></span><span id="basename"></span></span>
+      </p>
+      <svg id="chart" height="380" tabindex="0" role="img" aria-describedby="verdict"></svg>
+      <p id="verdict" aria-live="polite"></p>
+    </section>
+    <section class="card" aria-label="Record">
+      <h2 id="recordtitle"></h2>
+      <p class="muted small">Average error per month, lower is better. Click a month to open its first day.</p>
+      <div id="months"></div>
+      <p class="small"><span class="key" style="border-color: var(--model)"></span>Model &nbsp; <span class="key" style="border-color: var(--bar)"></span>Baseline</p>
+    </section>
+  </div>
+  <footer class="muted small">
+    <p id="updated"></p>
+    <p>Source: SMARD (Bundesnetzagentur), CC BY 4.0. Each forecast uses only data that is public before the auction, at 12:00 on the day before. The record is calculated after delivery. It is not a log of sent forecasts.</p>
+  </footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const TEXT = {
+  load: { title: 'Load, GW', unit: ' GW', digits: 1, base: 'Baseline: forecast of the grid operator', short: 'Grid operator' },
+  price: { title: 'Day-ahead price, EUR/MWh', unit: ' EUR/MWh', digits: 0, base: 'Baseline: price of the day before', short: 'Day before' },
+};
+const HOUR = 3600e3;
+const berlin = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const label = (day, options) => new Date(day + 'T00:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', ...options });
+const full = (day) => label(day, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+// Midnight in Germany is 22:00 or 23:00 UTC of the day before.
+const midnight = (day) => [2, 1].map((h) => Date.parse(day + 'T00:00:00Z') - h * HOUR).find((t) => berlin.format(t) === '00:00');
+let days, keys, last, series = 'load', at, hover = null;
+
+function draw() {
+  const day = keys[at], text = TEXT[series], [p10, p50, p90, actual, base] = days[day][series], n = p50.length;
+  const score = days[day].score[series], open = actual.includes(null), faulty = !score && !open && !base.includes(null) && !p50.includes(null);
+  const W = Math.max(280, $('chart').clientWidth), H = 380, left = 42, top = 26, bottom = H - 26;
+  // An impossible actual value must not set the scale. The clip path cuts it off.
+  const shown = [p10, p50, p90, base, faulty ? [] : actual].flat().filter((v) => v !== null);
+  let svg = `<text x="0" y="13" class="strong">${text.title}</text>`;
+  if (shown.length) {
+    const lo = Math.min(...shown), hi = Math.max(...shown), step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find((s) => (hi - lo) / s <= 6) || 2000;
+    const y0 = Math.floor(lo / step) * step, y1 = Math.max(y0 + step, Math.ceil(hi / step) * step), start = midnight(day);
+    const x = (i) => left + i / (n - 1) * (W - left - 6), y = (v) => bottom - (v - y0) / (y1 - y0) * (bottom - top);
+    const points = (values) => values.map((v, i) => (v === null ? null : `${x(i).toFixed(1)} ${y(v).toFixed(1)}`));
+    const line = (values) => points(values).map((p, i, a) => (p === null ? '' : (i && a[i - 1] !== null ? 'L' : 'M') + p)).join('');
+    for (let v = y0; v <= y1; v += step) svg += `<line x1="${left}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--${v === y0 ? 'axis' : 'grid'})"/><text x="${left - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+    for (let i = 0; i < n; i++) {
+      const time = berlin.format(start + i * HOUR / 4);
+      if (time.endsWith(':00') && time.slice(0, 2) % (W < 600 ? 6 : 3) === 0) svg += `<text x="${x(i)}" y="${H - 6}" text-anchor="${i ? 'middle' : 'start'}">${time}</text>`;
+    }
+    svg += `<clipPath id="clip"><rect x="${left}" y="${top - 2}" width="${W - left}" height="${bottom - top + 4}"/></clipPath><g clip-path="url(#clip)" fill="none" stroke-width="2.5">`;
+    if (!p10.includes(null) && !p90.includes(null)) svg += `<path d="M${points(p90).concat(points(p10).reverse()).join('L')}Z" fill="var(--model)" fill-opacity=".17"/>`;
+    svg += `<path d="${line(base)}" stroke="var(--base)" stroke-width="2" stroke-dasharray="6 5"/><path d="${line(actual)}" stroke="var(--ink)"/><path d="${line(p50)}" stroke="var(--model)"/></g>`;
+    if (hover !== null) {
+      const f = (v) => (v === null ? '–' : v.toFixed(text.digits).replace(/^-0$/, '0')), box = x(hover) > W / 2 ? x(hover) - 202 : x(hover) + 10;
+      const rows = [['Actual', f(actual[hover])], ['Model', f(p50[hover])], ['P10–P90', `${f(p10[hover])} to ${f(p90[hover])}`], [text.short, f(base[hover])]];
+      svg += `<line x1="${x(hover)}" x2="${x(hover)}" y1="${top}" y2="${bottom}" stroke="var(--ink)"/><rect x="${box}" y="${top + 4}" width="192" height="112" rx="8" fill="var(--card)" stroke="var(--axis)"/><text x="${box + 10}" y="${top + 24}" class="strong">${berlin.format(start + hover * HOUR / 4)} German time</text>`;
+      rows.forEach(([name, value], k) => { const yy = top + 45 + k * 20; svg += `<text x="${box + 10}" y="${yy}">${name}</text><text x="${box + 182}" y="${yy}" text-anchor="end" class="strong">${value}</text>`; });
+    }
+  }
+  $('chart').innerHTML = svg;
+  $('chart').setAttribute('viewBox', `0 0 ${W} ${H}`);
+  $('chart').setAttribute('aria-label', `${text.title}, ${full(day)}. Use the left and right arrow keys to read values.`);
+  const g = (v) => v.toFixed(series === 'load' ? 2 : 1) + text.unit;
+  const verdict = score ? [score[0] < score[1] ? 'The model was closer on this day.' : 'The baseline was closer on this day.', `Average error: model ${g(score[0])}, baseline ${g(score[1])}.`]
+    : faulty ? ['No score for this day.', 'The source holds an impossible actual value.']
+    : open ? ['No score for this day.', 'Actual values are missing at the source or not published yet.'] : ['No score for this day.', 'The forecast or the baseline is missing.'];
+  if ($('verdict').dataset.text !== verdict.join()) {
+    $('verdict').dataset.text = verdict.join();
+    $('verdict').innerHTML = `<strong>${verdict[0]}</strong> <span class="muted">${verdict[1]}</span>`;
+  }
+}
+
+function show() {
+  $('load').setAttribute('aria-pressed', series === 'load');
+  $('price').setAttribute('aria-pressed', series === 'price');
+  $('date').textContent = full(keys[at]);
+  $('slider').value = at;
+  $('slider').setAttribute('aria-valuetext', full(keys[at]));
+  $('prev').disabled = at === 0;
+  $('next').disabled = at === keys.length - 1;
+  $('basename').textContent = TEXT[series].base;
+  const months = {};
+  for (const day of keys) if (days[day].score[series]) (months[day.slice(0, 7)] ??= []).push(days[day].score[series]);
+  const mean = (list, k) => list.reduce((sum, pair) => sum + pair[k], 0) / list.length;
+  const rows = Object.entries(months).map(([month, list]) => ({ month, model: mean(list, 0), base: mean(list, 1) }));
+  const top = Math.max(...rows.map((r) => Math.max(r.model, r.base))), digits = series === 'load' ? 2 : 1;
+  $('recordtitle').textContent = `${series === 'load' ? 'Load' : 'Price'}: the model had the lower error in ${rows.filter((r) => r.model < r.base).length} of ${rows.length} months`;
+  $('months').innerHTML = rows.map((r) => `<button type="button" data-month="${r.month}" aria-current="${keys[at].startsWith(r.month)}"><strong>${label(r.month + '-01', { month: 'long', year: 'numeric' }).replace(/(\w{3})\w*/, '$1')}</strong><span class="bars"><i style="height: ${r.model / top * 100}%; background: var(--model)"></i><i style="height: ${r.base / top * 100}%; background: var(--bar)"></i></span><span>${r.model.toFixed(digits)} <span class="muted">vs ${r.base.toFixed(digits)}</span></span><strong>${r.model < r.base ? 'Model better' : 'Baseline better'}</strong></button>`).join('');
+  draw();
+}
+
+const go = (i) => { at = Math.max(0, Math.min(keys.length - 1, i)); hover = null; show(); };
+const read = (i) => { hover = i === null ? null : Math.max(0, Math.min(95, i)); draw(); };
+
+function start(data) {
+  days = data;
+  keys = Object.keys(days).sort();
+  last = keys.findLastIndex((day) => days[day].score.load && days[day].score.price);
+  at = last;
+  $('slider').max = keys.length - 1;
+  $('load').onclick = () => { series = 'load'; show(); };
+  $('price').onclick = () => { series = 'price'; show(); };
+  $('prev').onclick = () => go(at - 1);
+  $('next').onclick = () => go(at + 1);
+  $('latest').onclick = () => go(last);
+  $('slider').oninput = (e) => go(Number(e.target.value));
+  $('months').onclick = (e) => { const b = e.target.closest('button'); if (b) go(keys.findIndex((day) => day.startsWith(b.dataset.month))); };
+  const move = (e) => { const box = $('chart').getBoundingClientRect(); read(Math.round((e.clientX - box.left - 42) / (box.width - 48) * 95)); };
+  $('chart').onpointermove = move;
+  $('chart').onpointerdown = move;
+  $('chart').onpointerleave = (e) => { if (e.pointerType === 'mouse') read(null); };
+  $('chart').onkeydown = (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (step) { e.preventDefault(); read(hover === null ? 48 : hover + step); }
+    if (e.key === 'Escape') read(null);
+  };
+  $('chart').onblur = () => read(null);
+  addEventListener('resize', draw);
+  // The daily job always writes one day ahead, so the last day tells when it ran.
+  const ran = Date.parse(keys.at(-1)) - 24 * HOUR, age = Math.round((Date.parse(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' })) - ran) / 24 / HOUR);
+  $('updated').textContent = `Last update: ${full(new Date(ran).toISOString().slice(0, 10))}${age > 1 ? `, ${age} days ago` : ''}.`;
+  $('message').hidden = true;
+  $('app').hidden = false;
+  show();
+}
+
+$('message').textContent = 'Loading the data…';
+fetch('data/days.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(start).catch((error) => {
+  console.error(error);
+  $('message').innerHTML = 'The data did not load. Reload the page, or see the <a href="https://github.com/connectashish028/german-day-ahead-forecast#readme">README</a>.';
+});
+</script>
+</body>
+</html>
