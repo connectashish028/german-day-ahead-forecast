@@ -64,6 +64,7 @@ model_checkpoints/*
 !model_checkpoints/price_quantile_v4/
 !model_checkpoints/xgboost_load_v1/
 !model_checkpoints/xgboost_price_v1/
+!model_checkpoints/xgboost_price_v2/
 mlruns/
 models/production/
 models/candidates/

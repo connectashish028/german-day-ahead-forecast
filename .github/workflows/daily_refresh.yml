@@ -15,12 +15,8 @@ on:
   schedule:
     # 09:00 UTC = 11:00 CEST in summer / 10:00 CET in winter. Catches the
     # TSO load forecast (typically D-1 ~08:00–10:00 CET) but may run
-    # before SMARD publishes the VRE day-ahead forecast (D-1 ~12:30 CET).
-    # That's by design — the price model has feature-dropout training
-    # for exactly that case and renders in DEGRADED MODE instead of
-    # failing. The dashboard shows a badge when this happens. Earlier
-    # cron buys morning-hour coverage at the cost of more degraded-mode
-    # runs on the price PNG.
+    # before SMARD gets the VRE day-ahead forecast (D-1 ~18:00). The price
+    # model does not use that forecast.
     - cron: "0 9 * * *"
   workflow_dispatch:  # allow manual trigger from the Actions tab
 
@@ -84,8 +80,7 @@ jobs:
       - name: Render tomorrow's price forecast PNG
         if: steps.refresh.outputs.no_new_data != 'true'
         run: python scripts/render_tomorrow_price.py
-        continue-on-error: true  # SMARD VRE day-ahead may publish late
-                                 # — degraded-mode forecast still renders.
+        continue-on-error: true  # no forecast without weather data
 
       - name: Score the days and draw the README charts
         if: steps.refresh.outputs.no_new_data != 'true'

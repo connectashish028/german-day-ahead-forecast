@@ -15,9 +15,8 @@ Design:
   unusable.
 - The price endpoint returns split-conformal-calibrated P10/P90 bands when a
   `conformal.json` is present in the price model directory (P50 untouched).
-  It also surfaces a `degraded_mode` flag when SMARD's day-ahead VRE forecast
-  hasn't published yet for the requested delivery day (XGBoost handles the
-  missing input natively, so the forecast still returns).
+  It also surfaces a `degraded_mode` flag when the price of the day before is
+  not complete (the model then uses the price of two days before).
 - All times in responses are tz-aware ISO8601.
 """
 from __future__ import annotations
@@ -27,6 +26,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
@@ -38,7 +38,7 @@ from ..models.predict import (
 )
 
 PARQUET_PATH = Path("smard_merged_15min.parquet")
-VRE_FC_COL = "fc_gen__photovoltaics_and_wind"
+PRICE_COL = "price__germany_luxembourg"
 
 
 class HorizonPoint(BaseModel):
@@ -74,10 +74,8 @@ class PriceForecastResponse(BaseModel):
     unit: str = "EUR/MWh"
     degraded_mode: bool = Field(
         ...,
-        description="True if SMARD's day-ahead VRE forecast hasn't "
-                    "published yet for the delivery day. The model still "
-                    "produces a forecast (weather + load + calendar), but "
-                    "expect ~+38 % MAE relative to full-feature mode.",
+        description="True if the price of the day before is not complete. "
+                    "The model then uses the price of two days before.",
     )
     horizons: list[HorizonPoint]
 
@@ -107,10 +105,7 @@ app = FastAPI(
     title="German Day-Ahead Forecasts (Load + Price)",
     description=(
         "Production XGBoost quantile forecasters for German grid load "
-        "and EPEX day-ahead clearing price. On a 10 MW / 20 MWh battery "
-        "dispatched against the price forecast, the system captures "
-        "~97 % of perfect-foresight P&L (+€65 k uplift vs naive over 61 "
-        "days). LSTM is kept as a comparison baseline; see "
+        "and EPEX day-ahead clearing price. LSTM is kept as a comparison baseline; see "
         "/forecast/architecture for the ablation."
     ),
     version="0.3.0",
@@ -188,10 +183,7 @@ def forecast_price(req: ForecastRequest) -> PriceForecastResponse:
 
     Targets the EPEX clearing price directly (no published baseline to
     subtract). P10/P90 are split-conformal-calibrated (P50 untouched).
-    Surfaces a `degraded_mode` flag when SMARD's VRE day-ahead forecast
-    hasn't published for the delivery day — XGBoost handles the missing
-    input natively via tree splits, so the forecast still returns, but
-    accuracy is lower without the VRE feature.
+    `degraded_mode` is true when the price of the day before is not complete.
     """
     df = _state.get("df")
     if df is None:
@@ -215,13 +207,8 @@ def forecast_price(req: ForecastRequest) -> PriceForecastResponse:
                    "issue date — try a date with full feature coverage.",
         )
 
-    # Detect degraded mode the same way the dashboard does: VRE forecast
-    # column is fully NaN for the delivery day.
-    target_idx = out.index
-    degraded = bool(
-        VRE_FC_COL in df.columns
-        and df[VRE_FC_COL].reindex(target_idx).isna().all()
-    )
+    day_before = df[PRICE_COL].reindex(out.index - pd.Timedelta(days=1))
+    degraded = bool(day_before.isna().any())
 
     horizons = [
         HorizonPoint(
@@ -235,7 +222,7 @@ def forecast_price(req: ForecastRequest) -> PriceForecastResponse:
     return PriceForecastResponse(
         delivery_date=req.delivery_date,
         issue_time=issue.to_pydatetime(),
-        model="PriceCast — XGBoost v1",
+        model="PriceCast — XGBoost v2",
         n_steps=len(horizons),
         degraded_mode=degraded,
         horizons=horizons,

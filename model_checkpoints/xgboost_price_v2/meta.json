@@ -1,0 +1,78 @@
+{
+  "model": "xgboost_price_v2",
+  "target": "day-ahead price (EUR/MWh)",
+  "quantiles": [
+    0.1,
+    0.5,
+    0.9
+  ],
+  "feature_cols": [
+    "hour",
+    "quarter_of_hour",
+    "dow",
+    "dom",
+    "month",
+    "week_of_year",
+    "hour_sin",
+    "hour_cos",
+    "dow_sin",
+    "dow_cos",
+    "month_sin",
+    "month_cos",
+    "is_weekend",
+    "is_federal_holiday",
+    "hol_pop_frac",
+    "is_bridge_day",
+    "utc_offset_hours",
+    "tso_load_fc",
+    "load__lag_192qh",
+    "load__lag_672qh",
+    "load__lag_1344qh",
+    "residual__lag_192qh",
+    "residual__lag_672qh",
+    "residual__lag_1344qh",
+    "load_roll_1d_mean",
+    "load_roll_1d_std",
+    "load_roll_7d_mean",
+    "load_roll_7d_std",
+    "de_price__lag_192qh",
+    "de_price__lag_672qh",
+    "price_france__lag_192qh",
+    "price_france__lag_672qh",
+    "price_netherlands__lag_192qh",
+    "price_netherlands__lag_672qh",
+    "price_austria__lag_192qh",
+    "price_austria__lag_672qh",
+    "price_czech_republic__lag_192qh",
+    "price_czech_republic__lag_672qh",
+    "price_poland__lag_192qh",
+    "price_poland__lag_672qh",
+    "price_switzerland__lag_192qh",
+    "price_switzerland__lag_672qh",
+    "tso_residual_err__lag_192qh",
+    "tso_residual_err__lag_672qh",
+    "de_price__lag_96qh",
+    "weather__shortwave_radiation",
+    "weather__wind_speed_100m",
+    "weather__temperature_2m",
+    "weather__cloud_cover"
+  ],
+  "train_window": [
+    "2022-01-15",
+    "2026-11-04"
+  ],
+  "stop_window": [
+    "2026-11-05",
+    "2026-12-02"
+  ],
+  "check_window": [
+    "2026-12-03",
+    "2026-12-30"
+  ],
+  "best_iterations": [
+    301,
+    261,
+    45
+  ],
+  "check_mae_eur_mwh": 48.28641128540039
+}

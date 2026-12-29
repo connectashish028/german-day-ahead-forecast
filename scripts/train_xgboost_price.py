@@ -1,22 +1,22 @@
-"""Train an XGBoost quantile baseline for the PRICE model.
+"""Train the production price model (XGBoost, P10/P50/P90) on the newest data.
 
-Mirrors the v4 LSTM:
-  - Target: raw EPEX day-ahead clearing price (not residual — no published baseline)
-  - Features: 47 from features.build + 3 engineered VRE features
-    (tso_vre_fc_present, vre_to_load_ratio, vre_percentile)
-  - Sample weights: 3x holidays + Sundays, 0.5x 2022-2023 (recovers
-    negative-price examples without spike domination)
-  - Same train/val splits as the LSTM v4
+Dates move with the data. The last 4 weeks with prices are the check weeks, the
+4 weeks before stop the training early, and everything older trains the model:
 
-Used in scripts/compare_lstm_vs_xgboost_price.py for the apples-to-apples
-architecture comparison. No M10 clip — that's a post-processing layer
-calibrated against the LSTM specifically; the comparison evaluates raw
-model outputs.
+  - Target: day-ahead price in EUR/MWh.
+  - Inputs: `price_features`, only data that is public before the auction.
+  - Sample weights: 3x holidays + Sundays, 0.5x 2022-2023.
+
+The new model replaces the stored one only if its error on the check weeks is
+lower. The band is fitted again on the check weeks in both cases. The script also
+prints the error of a linear model and of "same price as the day before".
+
+Run it by hand:  python scripts/train_xgboost_price.py
 """
 from __future__ import annotations
 
 import json
-import time
+from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -24,15 +24,21 @@ import holidays as hols
 import numpy as np
 import pandas as pd
 import xgboost as xgb
+from sklearn.linear_model import Ridge
+from sklearn.preprocessing import StandardScaler
 
+from loadforecast import conformal
 from loadforecast.backtest import issue_time_for, load_smard_15min
-from loadforecast.features.build import build_target_day_features
+from loadforecast.features.build import price_features
 
 PARQUET = "smard_merged_15min.parquet"
-OUT_DIR = Path("model_checkpoints/xgboost_price_v1")
+OUT_DIR = Path("model_checkpoints/xgboost_price_v2")
 PRICE_COL = "price__germany_luxembourg"
-VRE_FC_COL = "fc_gen__photovoltaics_and_wind"
 QUANTILES = (0.10, 0.50, 0.90)
+FIRST_DAY = date(2022, 1, 15)  # the longest lag is 14 days
+CHECK_DAYS = 28
+STOP_DAYS = 28
+CONTEXT = pd.Timedelta(days=20)  # longest look-back of `price_features` is 14 days
 
 WEIGHT_OLD_YEARS = 0.5
 WEIGHT_HOLIDAY_OR_SUN = 3.0
@@ -43,28 +49,6 @@ def _drange(start: date, end: date) -> list[date]:
     while d <= end:
         out.append(d)
         d += timedelta(days=1)
-    return out
-
-
-def _add_engineered_vre(features: pd.DataFrame, df: pd.DataFrame,
-                       issue_time: pd.Timestamp) -> pd.DataFrame:
-    """Add the 3 v4-specific VRE features to the existing 47-feature set."""
-    out = features.copy()
-
-    vre_fc = out["tso_vre_fc"]
-    out["tso_vre_fc_present"] = (~vre_fc.isna()).astype(np.float32)
-    out["tso_vre_fc"] = vre_fc.fillna(0.0)
-
-    load_fc = out["tso_load_fc"]
-    safe_load = load_fc.where(load_fc > 0, 1.0)
-    out["vre_to_load_ratio"] = (out["tso_vre_fc"] / safe_load).astype(np.float32)
-
-    ref_window = df[VRE_FC_COL].loc[
-        issue_time - pd.Timedelta(days=90): issue_time
-    ].dropna()
-    q90 = float(ref_window.quantile(0.90)) if len(ref_window) > 100 else 1.0
-    out["vre_percentile"] = (out["tso_vre_fc"] / max(q90, 1.0)).astype(np.float32)
-
     return out
 
 
@@ -80,15 +64,11 @@ def _sample_weight(delivery_date: date, federal_holidays: set) -> float:
 def build_dataset(df: pd.DataFrame, dates: list[date]) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[str]]:
     """Stack one (96, n_features) feature matrix per issue time. Returns
     (X, y, sample_weights, feature_cols). Target is raw price."""
-    federal_holidays = hols.country_holidays("DE", years=range(2022, 2027))
+    federal_holidays = hols.country_holidays("DE", years=range(2022, dates[-1].year + 1))
     X_list, y_list, w_list, feature_cols = [], [], [], None
     for d in dates:
         issue = issue_time_for(d)
-        try:
-            features = build_target_day_features(df, issue)
-        except Exception:
-            continue
-        features = _add_engineered_vre(features, df, issue)
+        features = price_features(df.loc[issue - CONTEXT: issue + pd.Timedelta(days=2)], issue)
         target = df[PRICE_COL].reindex(features.index).to_numpy()
         if np.isnan(target).any():
             continue
@@ -108,31 +88,10 @@ def build_dataset(df: pd.DataFrame, dates: list[date]) -> tuple[np.ndarray, np.n
     )
 
 
-def main() -> None:
-    print("Loading parquet...")
-    df = load_smard_15min(PARQUET)
-
-    train_dates = _drange(date(2022, 1, 15), date(2025, 12, 31))
-    val_dates = _drange(date(2026, 1, 1), date(2026, 2, 28))
-
-    print("\nBuilding datasets (raw price target)...")
-    X_train, y_train, w_train, feature_cols = build_dataset(df, train_dates)
-    X_val, y_val, _, _ = build_dataset(df, val_dates)
-    print(f"  train: X={X_train.shape}, y={y_train.shape}, weights={w_train.shape}")
-    print(f"  val:   X={X_val.shape}, y={y_val.shape}")
-    print(f"  features: {len(feature_cols)}")
-    print(f"  target stats: mean={y_train.mean():.1f} std={y_train.std():.1f} "
-          f"min={y_train.min():.1f} max={y_train.max():.1f}")
-    n_upweighted = int((w_train > 1.5).sum() // 96)  # day count
-    n_downweighted = int((w_train < 1.0).sum() // 96)
-    print(f"  sample weights: {n_upweighted} days upweighted (3x holiday/Sun), "
-          f"{n_downweighted} days downweighted (0.5x 2022-23)")
-
+def train(X, y, w, X_stop, y_stop) -> dict:
     models = {}
-    t0 = time.time()
     for q in QUANTILES:
-        print(f"\nTraining quantile {q}...")
-        reg = xgb.XGBRegressor(
+        models[q] = xgb.XGBRegressor(
             objective="reg:quantileerror",
             quantile_alpha=q,
             learning_rate=0.05,
@@ -142,58 +101,100 @@ def main() -> None:
             early_stopping_rounds=30,
             random_state=42,
         )
-        reg.fit(
-            X_train, y_train,
-            sample_weight=w_train,
-            eval_set=[(X_val, y_val)],
-            verbose=False,
-        )
-        models[q] = reg
-        print(f"  best iter: {reg.best_iteration}, "
-              f"best val: {reg.best_score:.2f}")
-    train_time = time.time() - t0
-    print(f"\nTrained 3 quantile models in {train_time:.0f}s")
+        models[q].fit(X, y, sample_weight=w, eval_set=[(X_stop, y_stop)], verbose=False)
+    return models
 
-    pred_val = np.stack([models[q].predict(X_val) for q in QUANTILES], axis=1)
-    p10, p50, p90 = pred_val[:, 0], pred_val[:, 1], pred_val[:, 2]
-    val_p50_mae = float(np.abs(y_val - p50).mean())
-    coverage = float(((y_val >= p10) & (y_val <= p90)).mean())
-    crossings = float(((p90 < p50) | (p50 < p10)).mean())
 
-    print(f"\nValidation P50 MAE:                {val_p50_mae:>7.2f} EUR/MWh")
-    print(f"Validation 80% band coverage:     {coverage*100:>7.2f} %  (target 80 %)")
-    print(f"Quantile crossings:               {crossings*100:>7.2f} %")
+def predict(models: dict, X) -> np.ndarray:
+    """P10, P50 and P90, sorted per row as in production."""
+    return np.sort(np.stack([models[q].predict(X) for q in QUANTILES], axis=1), axis=1)
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for q, reg in models.items():
-        reg.save_model(OUT_DIR / f"xgb_q{int(q*100):02d}.json")
 
-    meta = {
-        "model": "xgboost_price_v1",
-        "target": "raw EPEX clearing price (EUR/MWh)",
+def linear_mae(X, y, X_check, y_check) -> float:
+    """Error of one ridge model per hour of the day, trained on the last two years."""
+    X, y = X[-728 * 96:], y[-728 * 96:]
+    median = np.nanmedian(X, axis=0)
+    X, X_check = np.where(np.isnan(X), median, X), np.where(np.isnan(X_check), median, X_check)
+    errors = []
+    for hour in range(24):
+        fit = np.arange(len(X)) % 96 // 4 == hour
+        check = np.arange(len(X_check)) % 96 // 4 == hour
+        scaler = StandardScaler().fit(X[fit])
+        # An input far outside its past range gives a linear model absurd prices.
+        model = Ridge(100).fit(scaler.transform(X[fit]).clip(-3, 3), y[fit])
+        errors.append(np.abs(model.predict(scaler.transform(X_check[check]).clip(-3, 3)) - y_check[check]))
+    return float(np.concatenate(errors).mean())
+
+
+def fit_band(y, p10, p90) -> dict:
+    """The band correction for conformal.json. It never makes the band narrower."""
+    cal = conformal.fit(y, p10, p90)
+    return {**asdict(cal), "q_hat": max(cal.q_hat, 0.0)}
+
+
+def load_stored(out_dir: Path) -> dict | None:
+    if not (out_dir / "meta.json").exists():
+        return None
+    models = {q: xgb.XGBRegressor() for q in QUANTILES}
+    for q, model in models.items():
+        model.load_model(out_dir / f"xgb_q{int(q * 100):02d}.json")
+    return models
+
+
+def update_model(models: dict, meta: dict, X_check, y_check, out_dir: Path) -> bool:
+    """Store `models` if they beat the stored ones on the check weeks, and fit the band
+    of the model that stays. Returns True if the new model was stored."""
+    def mae(pred):
+        return float(np.abs(pred[:, 1] - y_check).mean())
+
+    pred = predict(models, X_check)
+    stored = load_stored(out_dir)
+    stored_pred = predict(stored, X_check) if stored else None
+    better = stored is None or mae(pred) < mae(stored_pred)
+    print(f"  new model:                {mae(pred):6.2f}")
+    if stored:
+        print(f"  stored model:             {mae(stored_pred):6.2f}")
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if better:
+        for q, model in models.items():
+            model.save_model(out_dir / f"xgb_q{int(q * 100):02d}.json")
+        (out_dir / "meta.json").write_text(json.dumps({**meta, "check_mae_eur_mwh": mae(pred)}, indent=2))
+    else:
+        pred = stored_pred
+    band = {**fit_band(y_check, pred[:, 0], pred[:, 2]), "cal_window": meta["check_window"]}
+    (out_dir / "conformal.json").write_text(json.dumps(band, indent=2))
+    print(f"Band: {band['cal_coverage_pre']:.0%} of the check values inside before the "
+          f"correction of {band['q_hat']:.1f} EUR/MWh")
+    return better
+
+
+def main() -> None:
+    df = load_smard_15min(PARQUET)
+    last = df[PRICE_COL].last_valid_index().tz_convert("Europe/Berlin").date()
+    check = last - timedelta(days=CHECK_DAYS - 1)
+    stop = check - timedelta(days=STOP_DAYS)
+
+    X, y, w, cols = build_dataset(df, _drange(FIRST_DAY, stop - timedelta(days=1)))
+    X_stop, y_stop, _, _ = build_dataset(df, _drange(stop, check - timedelta(days=1)))
+    X_check, y_check, _, _ = build_dataset(df, _drange(check, last))
+    print(f"Train {FIRST_DAY} to {stop - timedelta(days=1)}, stop {stop}, check {check} to {last}")
+
+    models = train(X, y, w, X_stop, y_stop)
+    print(f"Error on the {len(y_check) // 96} check days, EUR/MWh:")
+    print(f"  same as the day before:   {np.abs(X_check[:, cols.index('de_price__lag_96qh')] - y_check).mean():6.2f}")
+    print(f"  linear model:             {linear_mae(X, y, X_check, y_check):6.2f}")
+    stored = update_model(models, {
+        "model": "xgboost_price_v2",
+        "target": "day-ahead price (EUR/MWh)",
         "quantiles": list(QUANTILES),
-        "n_features": len(feature_cols),
-        "feature_cols": feature_cols,
-        "train_window": "2022-01-15 to 2025-12-31",
-        "val_window": "2026-01-01 to 2026-02-28",
-        "n_train_rows": int(X_train.shape[0]),
-        "n_val_rows": int(X_val.shape[0]),
-        "val_p50_mae_eur_mwh": val_p50_mae,
-        "val_interval_coverage": coverage,
-        "val_quantile_crossings": crossings,
-        "train_time_s": train_time,
-        "weight_old_years": WEIGHT_OLD_YEARS,
-        "weight_holiday_or_sun": WEIGHT_HOLIDAY_OR_SUN,
-        "hyperparams": {
-            "learning_rate": 0.05,
-            "max_depth": 6,
-            "n_estimators": 800,
-            "tree_method": "hist",
-            "early_stopping_rounds": 30,
-        },
-    }
-    (OUT_DIR / "meta.json").write_text(json.dumps(meta, indent=2))
-    print(f"\nSaved to {OUT_DIR}")
+        "feature_cols": cols,
+        "train_window": [str(FIRST_DAY), str(stop - timedelta(days=1))],
+        "stop_window": [str(stop), str(check - timedelta(days=1))],
+        "check_window": [str(check), str(last)],
+        "best_iterations": [models[q].best_iteration for q in QUANTILES],
+    }, X_check, y_check, OUT_DIR)
+    print(f"Stored the new model in {OUT_DIR}" if stored else "Kept the stored model")
 
 
 if __name__ == "__main__":

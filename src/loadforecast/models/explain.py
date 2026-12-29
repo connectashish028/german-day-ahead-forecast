@@ -24,11 +24,10 @@ import numpy as np
 import pandas as pd
 import xgboost as xgb
 
-from ..features.build import build_target_day_features
+from ..features.build import build_target_day_features, price_features
 
 DEFAULT_XGB_LOAD_DIR = Path("model_checkpoints/xgboost_load_v1")
-DEFAULT_XGB_PRICE_DIR = Path("model_checkpoints/xgboost_price_v1")
-PRICE_VRE_FC_COL = "fc_gen__photovoltaics_and_wind"
+DEFAULT_XGB_PRICE_DIR = Path("model_checkpoints/xgboost_price_v2")
 
 # Human-readable labels for the features a non-technical stakeholder would see.
 # Anything not listed falls back to a pattern-based humaniser below.
@@ -37,9 +36,10 @@ _LABELS: dict[str, str] = {
     "tso_residual_fc": "TSO residual-load forecast (load − renewables)",
     "tso_vre_fc": "Forecast wind + solar generation",
     "tso_residual_share": "Residual-load share",
-    "vre_to_load_ratio": "Wind + solar as a share of load",
-    "vre_percentile": "Wind + solar vs the recent norm",
-    "tso_vre_fc_present": "Renewable forecast availability",
+    "weather__shortwave_radiation": "Forecast solar radiation",
+    "weather__wind_speed_100m": "Forecast wind speed at 100 m",
+    "weather__temperature_2m": "Forecast temperature",
+    "weather__cloud_cover": "Forecast cloud cover",
     "is_federal_holiday": "Public holiday",
     "is_bridge_day": "Bridge day (between holiday and weekend)",
     "is_weekend": "Weekend",
@@ -54,7 +54,7 @@ _LABELS: dict[str, str] = {
     "load_roll_7d_std": "Recent load volatility (7-day)",
 }
 
-_LAG_LABEL = {"192qh": "2 days ago", "672qh": "1 week ago", "1344qh": "2 weeks ago"}
+_LAG_LABEL = {"96qh": "1 day ago", "192qh": "2 days ago", "672qh": "1 week ago", "1344qh": "2 weeks ago"}
 _ZONE_LABEL = {
     "france": "France", "netherlands": "Netherlands", "austria": "Austria",
     "czech_republic": "Czechia", "poland": "Poland", "switzerland": "Switzerland",
@@ -103,21 +103,6 @@ class Explanation:
     additivity_error: float   # max |sum(contribs) - prediction|, should be ~0
 
 
-def _price_features(df: pd.DataFrame, issue_time: pd.Timestamp) -> pd.DataFrame:
-    """Replicate the exact 50-feature frame the price model was trained on."""
-    f = build_target_day_features(df, issue_time)
-    vre = f["tso_vre_fc"]
-    f["tso_vre_fc_present"] = (~vre.isna()).astype(np.float32)
-    f["tso_vre_fc"] = vre.fillna(0.0)
-    lf = f["tso_load_fc"]
-    safe = lf.where(lf > 0, 1.0)
-    f["vre_to_load_ratio"] = (f["tso_vre_fc"] / safe).astype(np.float32)
-    ref = df[PRICE_VRE_FC_COL].loc[issue_time - pd.Timedelta(days=90): issue_time].dropna()
-    q90 = float(ref.quantile(0.90)) if len(ref) > 100 else 1.0
-    f["vre_percentile"] = (f["tso_vre_fc"] / max(q90, 1.0)).astype(np.float32)
-    return f
-
-
 def explain_xgboost_forecast(
     df: pd.DataFrame,
     issue_time: pd.Timestamp,
@@ -134,7 +119,7 @@ def explain_xgboost_forecast(
     if target == "price":
         model_dir = Path(model_dir or DEFAULT_XGB_PRICE_DIR)
         unit = "EUR/MWh"
-        features = _price_features(df, issue_time)
+        features = price_features(df, issue_time)
     elif target == "load":
         model_dir = Path(model_dir or DEFAULT_XGB_LOAD_DIR)
         unit = "MWh/qh"

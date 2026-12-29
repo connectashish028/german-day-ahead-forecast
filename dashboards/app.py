@@ -718,7 +718,9 @@ else:  # st.session_state.view == "price"
         "to € on a battery operator's or BRP's P&L. **On a 10 MW / 20 MWh "
         "battery over the 61-day Mar–Apr 2026 holdout, the forecast "
         "captures ~97 % of perfect-foresight P&L vs the naive baseline's "
-        "81 %** — a **+€65 k uplift**. Dispatch is a greedy ranking "
+        "81 %** — a **+€65 k uplift**. These results are from the previous "
+        "model, which also used wind and solar forecasts that appear after "
+        "the auction. Dispatch is a greedy ranking "
         "heuristic, not an optimiser; the **% of perfect-foresight is "
         "the robust metric** (oracle / naive / model all run the identical "
         "greedy), while the absolute € is an upper bound (no SoC-feasible "
@@ -802,8 +804,7 @@ else:  # st.session_state.view == "price"
         st.markdown(
             "Model P50 with P10–P90 ribbon for tomorrow. Realised price "
             "clears at ~12:42 Berlin after the EPEX auction. The "
-            "production XGBoost model handles missing inputs natively "
-            "via tree splits — no separate degraded-mode path needed."
+            "model uses only inputs that are public before the auction."
         )
         st.plotly_chart(
             charts.price_forecast_chart(tomorrow_price, actuals=tomorrow_price_actual),
@@ -1214,7 +1215,7 @@ st.markdown("## How a forecast is made")
 st.markdown(
     """
     1. **Look back.** Sparse lag features at D-2, D-7, D-14 (matching quarter-hour) plus 1-day and 7-day rolling stats on load, residual, and prices. Last week's pattern is the template; the TSO's recent forecast error is the bias to correct.
-    2. **Look forward at what's already known by D-1 12:00 Berlin.** The model reads tomorrow's published facts directly: TSO load forecast, weather NWP, holiday flag. For the price model: SMARD's day-ahead PV+wind forecast plus engineered `vre_to_load_ratio` and `vre_percentile`.
+    2. **Look forward at what's already known by D-1 12:00 Berlin.** The model reads tomorrow's published facts directly: TSO load forecast, weather NWP, holiday flag. The price model reads the weather forecast (sun, wind, temperature, clouds) and yesterday's price, but no PV+wind forecast: SMARD gets it at about 18:00, after the auction.
     3. **Mask anything that wouldn't have been knowable at issue time.** Every column is filtered through a per-column "is this available at T?" rule before entering the model. A scrambling test confirms no post-T value sneaks in.
     4. **Three quantile heads predict P10, P50, P90 for each of tomorrow's 96 quarter-hours.** Load model output is added to the TSO baseline (we predict the *correction*, not the level). Price model output is the prediction directly (no published baseline exists for price).
     5. **Render.** P50 line + P10–P90 ribbon on the dashboard. After 12:42 Berlin the price clears; load is realised through the day. Performance shows up in the analysis panels.
@@ -1226,8 +1227,8 @@ st.markdown(
     - **Target:** German grid load + day-ahead spot price, 15-min resolution, 96 steps per delivery day.
     - **Issue time:** D-1 12:00 Berlin (EPEX day-ahead gate). Leakage tested by scrambling all post-issue values and asserting feature parity.
     - **Load model:** predicts the TSO error (`actual − TSO_forecast`), adds the correction. Calendar + climatology already in the TSO baseline; the model learns the systematic remainder.
-    - **Price model:** raw price target (no public baseline exists for it). Features: raw `fc_gen__pv+wind` + engineered `vre_to_load_ratio` and `vre_percentile`. Tree splits handle missing inputs natively — no degraded-mode path needed. The P10/P90 bands are **split-conformal calibrated** on a recent trailing window (P50 untouched), lifting forward coverage from ~71 % to ~81 % toward the 80 % nominal target with a finite-sample guarantee.
-    - **Architecture:** XGBoost quantile regressors, one model per quantile, native `reg:quantileerror`. **47 features for load, 50 for price** (47 base + 3 engineered VRE). Comparison baseline retained: seq2seq LSTM(64) encoder/decoder + pinball loss, ~36 k parameters per model — see Architecture justification panel above.
+    - **Price model:** raw price target (no public baseline exists for it). Features: load forecast, lags, prices of the day before and 4 weather forecasts, all public before the auction. Without weather there is no forecast. The P10/P90 bands are **split-conformal calibrated** on a recent trailing window (P50 untouched) (target: 80 %). Single months and hours can be lower.
+    - **Architecture:** XGBoost quantile regressors, one model per quantile, native `reg:quantileerror`. **47 features for load, 49 for price**. Comparison baseline retained: seq2seq LSTM(64) encoder/decoder + pinball loss, ~36 k parameters per model — see Architecture justification panel above.
     - **Skill score:** `1 − MAE_model / MAE_baseline`. Zero = ties, one = perfect.
     """
 )

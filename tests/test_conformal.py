@@ -15,7 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PARQUET = ROOT / "smard_merged_15min.parquet"
-PRICE_CKPT = ROOT / "model_checkpoints" / "xgboost_price_v1"
+PRICE_CKPT = ROOT / "model_checkpoints" / "xgboost_price_v2"
 CONFORMAL_CFG = PRICE_CKPT / "conformal.json"
 COVERED_DAY = date(2026, 3, 15)
 

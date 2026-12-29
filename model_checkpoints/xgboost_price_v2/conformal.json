@@ -1,0 +1,11 @@
+{
+  "target_alpha": 0.2,
+  "q_hat": 8.964385986328125,
+  "variant": "marginal",
+  "cal_size": 2688,
+  "cal_coverage_pre": 0.7038690476190477,
+  "cal_window": [
+    "2026-12-03",
+    "2026-12-30"
+  ]
+}
