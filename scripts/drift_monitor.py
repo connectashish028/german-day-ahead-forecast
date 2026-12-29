@@ -1,6 +1,6 @@
 """Drift monitor — daily passive check that production models still work.
 
-Runs in the daily GitHub Action after smoke_tomorrow_predict.py. For
+Runs in the daily GitHub Action after `data.refresh`. For
 yesterday's delivery day (where actuals are now realised), computes
 P50 MAE for FOUR predictors:
 
@@ -231,6 +231,9 @@ def _report_drift(log: pd.DataFrame) -> None:
         print(f"  {label} 14d rolling: {roll:>6.2f} {unit}  "
               f"(baseline {base:.1f}, alert >{thresh:.1f})  "
               f"{'!! ALERT' if alert else 'ok'}")
+        if alert and "XGB" in label:  # the production models
+            print(f"::warning::{label.strip()} 14-day error {roll:.1f} {unit} is above the "
+                  f"alert line {thresh:.1f} {unit}")
 
 
 def main() -> None:
