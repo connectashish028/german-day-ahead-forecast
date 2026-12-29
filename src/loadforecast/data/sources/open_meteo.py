@@ -92,7 +92,10 @@ def _fetch_city(
 
 
 def _population_weighted(per_city: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """Population-weight each variable across the 6 cities."""
+    """Population-weight each variable across the cities that have a value.
+
+    NaN where no city has one.
+    """
     from ...features.calendar import BUNDESLAND_POPULATION
 
     weights = {c: BUNDESLAND_POPULATION[CITIES[c]["land"]] for c in per_city}
@@ -106,7 +109,12 @@ def _population_weighted(per_city: dict[str, pd.DataFrame]) -> pd.DataFrame:
         w_arr = pd.Series({c: weights[c] / total for c in per_city})
         sub = aligned[cols]
         sub.columns = [c[0] for c in sub.columns]
-        out[var] = (sub * w_arr).sum(axis=1)
+        has_value = sub.notna()
+        gaps = has_value.any(axis=1) & ~has_value.all(axis=1)
+        if gaps.any():
+            missing = ", ".join(sub.columns[~has_value[gaps].all()])
+            print(f"  {var}: no value from {missing} in {gaps.sum()} hour(s), average of the other cities")
+        out[var] = (sub * w_arr).sum(axis=1) / (has_value * w_arr).sum(axis=1)
     return out
 
 
