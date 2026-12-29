@@ -78,7 +78,7 @@ def _encoder_index(issue_time: pd.Timestamp) -> pd.DatetimeIndex:
 
 
 def _delivery_target_index(issue_time: pd.Timestamp) -> pd.DatetimeIndex:
-    delivery_local = issue_time.tz_convert("Europe/Berlin").normalize() + pd.Timedelta(days=1)
+    delivery_local = issue_time.tz_convert("Europe/Berlin").normalize() + pd.DateOffset(days=1)
     return target_index_for(delivery_local.date())
 
 

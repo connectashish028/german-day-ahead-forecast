@@ -1,33 +1,57 @@
-# German Day-Ahead Forecasting — Load and Price
+# German day-ahead forecast: load and price
 
 [![Daily refresh](https://github.com/connectashish028/german-day-ahead-forecast/actions/workflows/daily_refresh.yml/badge.svg)](https://github.com/connectashish028/german-day-ahead-forecast/actions/workflows/daily_refresh.yml)
 
-> Production XGBoost quantile forecasters for the German day-ahead market. The **load model** beats the TSO's published forecast by **21 %** across a 14-month holdout. The **price model** captures **97 % of perfect-foresight battery P&L** on a 10 MW / 20 MWh battery — **+€65 k uplift over the 61-day Mar–Apr 2026 holdout** against a naive yesterday baseline. A seq2seq LSTM is retained as the live comparison baseline; both architectures are scored daily against realised actuals.
+Forecasts tomorrow's German power **load** and **price** every day, then scores itself against a public baseline.
 
-### → Live demo: **[german-load-forecast-v1.streamlit.app](https://german-load-forecast-v1.streamlit.app/)**
+**[Open the app](https://german-load-forecast-v1.streamlit.app/)** (it can need a minute to wake up)
 
-Switch between LOAD and PRICE views. Pick tomorrow or any past delivery day; see model forecast, realised values, TSO baseline (load) or naive yesterday baseline (price), per-day error, hour-of-day breakdown, and battery-dispatch P&L panel.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/latest-dark.svg">
+  <img src="docs/images/latest-light.svg" alt="Forecast band, model, baseline and actual values for load and price on the latest complete day" width="100%">
+</picture>
 
-![Dashboard hero](docs/images/dashboard-hero.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/record-dark.svg">
+  <img src="docs/images/record-light.svg" alt="Average error per month since May 2026, model against baseline, for load and price" width="100%">
+</picture>
 
-**Tomorrow's forecasts** — re-rendered every day from the live models:
+| Load error against the grid operator | Price error against "same as the day before" | Battery value from the price forecast |
+|---|---|---|
+| **9 % lower** | **15 % lower** | **97 %** of the best possible |
+| Daily record, 18 May to 27 December 2026. In the test: 21 % lower, 70 sampled days. | Daily record, 18 May to 27 December 2026. In the test: 52 % lower, 60 days. | 10 MW / 20 MWh, 60 test days. Upper bound: no wear, no fees. |
+
+## How it works
+
+- Takes public data from SMARD: load, prices, and the grid operators' forecasts of load, wind and solar power.
+- Takes the auction deadline as the cut-off: 12:00 German time on the day before delivery. It uses no load or price from after the cut-off. [A test](tests/test_no_leakage.py) checks this.
+- XGBoost gives a middle value and a P10–P90 band for each quarter hour.
+- The load model predicts the error of the grid operator's forecast. The price model predicts the price itself.
+- A daily GitHub Action updates the data, scores the last day and redraws the charts.
+
+## Limits
+
+- The P10–P90 band is too narrow. It should hold 80 % of the values. From 18 May to 27 December 2026 it held 66 % for load and 68 % for price.
+- The price model was worse than the baseline in October and November 2026.
+- The daily record is not a log of forecasts from before the auction. The daily job often runs after the auction, and the wind and solar forecast that the price model uses can appear after 12:00.
+- Day-ahead market only: no intraday, no balancing energy.
+
+## More
+
+<details>
+<summary><b>Tomorrow's forecast</b></summary>
 
 ![Tomorrow's load forecast](docs/images/tomorrow.png)
 ![Tomorrow's day-ahead price forecast](docs/images/tomorrow_price.png)
 
-## Why this project
+</details>
 
-Every European grid operator publishes a forecast of how much electricity the country will use the next day. In Germany this lives on the public [SMARD](https://www.smard.de/) portal as `fc_cons__grid_load`, and it's the **operational baseline** every utility, energy trader, and balancing-responsible party plans against. **Beating that real, public, operational forecast is the load model's job.**
+<details>
+<summary><b>Model results and method</b></summary>
 
-The **day-ahead spot price** clears in the EPEX auction at 12:00 Berlin time; this is the signal that maps to € on a battery operator's, balancing-responsible party's, or intraday trader's P&L. **The price model's job is to predict that clearing price four hours before the gate closes**, accurately enough to dispatch a battery against it and capture as much of the theoretical-max arbitrage P&L as possible.
+### Load
 
-Most ML portfolio projects compare to a naive baseline and stop there. Beating real, public, *operational* numbers — and being able to point to live values — is a qualitatively different signal.
-
-### Where the improvement comes from
-
-#### Load model
-
-Five iterations from the LSTM exploration phase, each adding one feature group. The findings transfer directly to the production XGBoost model — the lagged-TSO-error feature that drove the biggest LSTM lift (+13.9 pp) is also the production XGBoost's most important feature (14.9 % of total feature importance).
+Five versions of the LSTM, each with one more feature group. The lagged TSO error gave the largest step. It is also the most important feature of the production XGBoost model (14.9 % of total feature importance).
 
 | Variant | Improvement vs TSO | Δ vs previous |
 |---|---|---|
@@ -37,13 +61,13 @@ Five iterations from the LSTM exploration phase, each adding one feature group. 
 | + TSO forecast as a decoder feature | +22.9 % | −0.8 pp |
 | + Weather (4 NWP variables) | +24.2 % | +1.4 pp |
 
-The single biggest lever is **showing the model the operator's recent errors**. On its own that one feature delivers more than half the project's total improvement. Adding the operator's forecast a second time as a decoder feature is roughly neutral — a deliberate negative result, since the model is already trained to predict the operator's *error*, the forecast itself doesn't carry extra signal.
+The operator's recent errors help most. The operator's forecast as a second decoder feature does not help, because the model already predicts the operator's *error*.
 
-#### Price model
+The load test has 70 sampled days from January 2025 to April 2026. 26 of them are in January to June 2025, the period that also stopped the training. Without these 26 days the result is 23 % lower error, not 21 %.
 
-The production price model is XGBoost. The LSTM v1→v4 iteration below is the history of *how I got there* — each iteration tackled a real failure mode of the LSTM, and the engineered features added during v4 (`vre_to_load_ratio`, `vre_percentile`) ended up benefiting the XGBoost ablation too. The architecture comparison (XGBoost vs LSTM v4 + M10 clip) on the same 61-day holdout: **XGBoost wins by 25 % average MAE and +1.9 pp dispatch P&L** — see the live dashboard's "Architecture justification" panel.
+### Price
 
-Four iterations, each tackling a specific failure mode:
+The production model is XGBoost. The LSTM versions below show how the features came about. On the same test days, XGBoost has the lower error.
 
 | Version | Change | Result on the 61-day Mar–Apr 2026 holdout |
 |---|---|---|
@@ -53,11 +77,14 @@ Four iterations, each tackling a specific failure mode:
 | **v4** | + Engineered `vre_to_load_ratio` / `vre_percentile`; 3× weight on holidays + Sundays; 0.5× weight on 2022–2023 | **+36 % MAE vs naive on average, +60 % on the worst 10 % of days** |
 | v4 + clip | Domain-rule shift on holiday × top-1 % VRE days, calibrated on 2024–2025 (the M10 patch) | May 1, 2026 (−500 €/MWh): MAE 81.8 → 72.8 |
 
-**The headline trading metric: dispatch a 10 MW / 20 MWh battery against the XGBoost P50 forecast on each delivery day. The model captures 96.9 % of perfect-foresight P&L vs the naive baseline's 81.3 %** — a **+€65 k uplift over the 61-day holdout**. The dispatch sim is a deliberate price-taker abstraction — no state-of-charge tracking across days, no cycling-degradation cost, no market-impact penalty. Annualising the spring uplift or scaling linearly to a 100 MWh fleet would compound those abstractions; the honest read is **the 61-day uplift on a 20 MWh asset** with the larger numbers as a price-taker ceiling.
+**Battery test.** A 10 MW / 20 MWh battery trades on the middle forecast of each day. It earns 96.9 % of the best possible day-ahead revenue. With "same price as the day before" it earns 81.8 %. The difference is EUR 62,000 over 60 days.
 
-A surprise finding: P50-only dispatch out-performs P10-charge / P90-discharge dispatch by ~2 pp. **Battery dispatch is a ranking problem, not a calibration problem** — what matters is which slots are cheapest, not the absolute spread.
+The test files hold 29 March 2026 twice, the second time as 30 March, because of a clock-change error that is now corrected. The numbers in this README leave out the second copy. The LSTM table above still includes it.
 
-## Architecture
+</details>
+
+<details>
+<summary><b>Architecture</b></summary>
 
 ```mermaid
 flowchart LR
@@ -84,22 +111,13 @@ flowchart LR
     XGB_P --> DRIFT
     LSTM --> DRIFT
 
-    CRON[GitHub Actions<br>daily 09:00 UTC] --> REFRESH
+    CRON[GitHub Actions<br>daily] --> REFRESH
 ```
 
-Every prediction respects an **issue-time cutoff of 12:00 Berlin time on the day before delivery** — the EPEX day-ahead market gate. A "corrupt-future" test scrambles every post-cutoff value in the source data and asserts the resulting features are byte-for-byte identical, so leakage isn't a thing we hope for, it's tested.
+</details>
 
-A **GitHub Action** runs the refresh + smoke-check + drift monitor + tomorrow-PNG renders every day at 09:00 UTC (11:00 CEST). The deployed Streamlit dashboard auto-redeploys on every commit, so the live forecasts are always current with no human intervention.
-
-## Approach
-
-- **Production architecture: XGBoost quantile regressors.** One model per quantile, native `reg:quantileerror`. 47 features for load, 50 for price (47 base + 3 engineered VRE features). Tested against a seq2seq LSTM baseline on the same data layer — LSTM ties on load average / wins worst-10 %, XGBoost wins on price across every metric. Both architectures still run daily for the live comparison trace.
-- **Residual learning for load.** Predicts the operator's error — `actual − TSO_forecast` — and adds the correction. The operator already nails calendar + climatology; the model only learns the systematic remainder.
-- **Raw target for price.** No public baseline exists; the model targets the raw clearing price. Naive yesterday-same-quarter-hour is the comparison.
-- **Self-refreshing data layer.** SMARD and Open-Meteo expose authentication-free APIs. One CLI command rebuilds the parquet; a GitHub Action runs it daily at 09:00 UTC, smoke-checks both models, scores both architectures via the drift monitor, and commits the refreshed artifacts back.
-- **Leakage tested.** A "corrupt-future" test scrambles every post-issue value in the source data and asserts the resulting features are byte-identical. 24/24 leakage tests pass.
-
-## Scope and boundaries
+<details>
+<summary><b>Scope and boundaries</b></summary>
 
 The artifact is intentionally focused. Naming what it does not model is part of the read:
 
@@ -108,27 +126,10 @@ The artifact is intentionally focused. Naming what it does not model is part of 
 - **Forecasting cadence:** single issue at D-1 12:00 Berlin. No intraday re-forecast as new NWP arrives.
 - **Revenue stack:** energy arbitrage only. FCR / aFRR / mFRR (capacity + activation) typically dominate a German BESS's actual revenue and are not modeled here.
 
-## Repo layout
+</details>
 
-```
-src/loadforecast/
-  data/      # multi-source ingestion (SMARD API, SMARD downloadcenter, Open-Meteo)
-  features/  # leakage-safe feature builders (calendar, lags, availability)
-  models/    # Keras LSTMs + XGBoost wrappers, windowing, predict functions, extreme-tail clip
-  backtest/  # rolling-origin evaluator + TSO + SARIMAX baselines
-  serve/     # FastAPI inference service (load + price)
-dashboards/  # Streamlit dashboard with LOAD / PRICE views + architecture-justification panel
-tests/       # pytest — leakage tests, baseline harness, API smoke
-scripts/     # training, refresh, render-PNG, smoke-check, drift monitor, P&L sim, M10 calibration
-model_checkpoints/
-  xgboost_load_v1/     # load model (production)
-  xgboost_price_v1/    # price model (production)
-  lstm_quantile_v1/    # LSTM load — comparison baseline
-  price_quantile_v4/   # LSTM price — comparison baseline (with extreme_clip.json from M10 era)
-backtest_results/      # holdout CSVs + battery-dispatch P&L + drift_log.csv (live trace)
-```
-
-## Quickstart
+<details>
+<summary><b>Run it yourself</b></summary>
 
 ```bash
 conda create -n loadforecast python=3.11 -y
@@ -164,7 +165,34 @@ uvicorn loadforecast.serve.api:app
 # POST localhost:8000/forecast/price {"delivery_date": "2026-05-08"}
 ```
 
-## Data sources
+</details>
+
+<details>
+<summary><b>Repository layout</b></summary>
+
+```
+src/loadforecast/
+  data/      # multi-source ingestion (SMARD API, SMARD downloadcenter, Open-Meteo)
+  features/  # leakage-safe feature builders (calendar, lags, availability)
+  models/    # Keras LSTMs + XGBoost wrappers, windowing, predict functions, extreme-tail clip
+  backtest/  # rolling-origin evaluator + TSO + SARIMAX baselines
+  serve/     # FastAPI inference service (load + price)
+dashboards/  # Streamlit dashboard with LOAD / PRICE views + architecture-justification panel
+tests/       # pytest — leakage tests, baseline harness, API smoke
+scripts/     # training, refresh, README charts, smoke-check, drift monitor, P&L sim, M10 calibration
+model_checkpoints/
+  xgboost_load_v1/     # load model (production)
+  xgboost_price_v1/    # price model (production)
+  lstm_quantile_v1/    # LSTM load — comparison baseline
+  price_quantile_v4/   # LSTM price — comparison baseline (with extreme_clip.json from M10 era)
+docs/data/days.json    # forecast, actual values and baseline per day since May 2026
+backtest_results/      # holdout CSVs + battery-dispatch P&L + drift_log.csv (live trace)
+```
+
+</details>
+
+<details>
+<summary><b>Data sources and license</b></summary>
 
 | Source | What | Auth |
 |---|---|---|
@@ -172,12 +200,8 @@ uvicorn loadforecast.serve.api:app
 | **SMARD downloadcenter** (JSON) | TSO day-ahead load forecast, TSO day-ahead PV+wind forecast | none |
 | [Open-Meteo](https://open-meteo.com/) | NWP (temperature, solar radiation, wind speed at 100 m, cloud cover; population-weighted across 6 German load centres) | none |
 
-All data is licensed CC-BY 4.0.
+The production XGBoost models do not use the weather data. The LSTM models do.
 
-## What's next
+Code: MIT. Data: CC BY 4.0.
 
-Active pivot toward production-grade trading-shop patterns: classical (SARIMAX) baseline + simple ensemble + risk-aware position sizing + trader-facing analytics panels. Tracked phase-by-phase via commits and PRs. The daily GitHub Action keeps both architectures' forecasts current; ongoing maintenance work is documented in commit messages.
-
-## License
-
-MIT. Data: CC-BY 4.0 (SMARD / Bundesnetzagentur, ENTSO-E).
+</details>

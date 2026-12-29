@@ -88,7 +88,7 @@ def should_clip(df: pd.DataFrame, issue_time: pd.Timestamp,
                 cfg: ClipConfig) -> bool:
     """True iff calendar trigger AND VRE percentile trigger both fire."""
     delivery_local = (issue_time.tz_convert("Europe/Berlin").normalize()
-                       + pd.Timedelta(days=1)).date()
+                       + pd.DateOffset(days=1)).date()
     if not is_calendar_extreme(delivery_local):
         return False
     return vre_percentile_at_issue(df, issue_time, target_idx) >= cfg.vre_pctile_trigger

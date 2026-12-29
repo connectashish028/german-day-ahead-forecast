@@ -3,7 +3,7 @@
 Output: docs/images/tomorrow_price.png
 
 Used by:
-- The README, as a non-interactive fallback when Streamlit Cloud sleeps.
+- The README, under "Tomorrow's forecast".
 - The daily GitHub Action, which calls this after `data.refresh` so the
   README's tomorrow-price chart auto-updates.
 
@@ -68,7 +68,7 @@ def main() -> None:
 
     fig, ax = plt.subplots(figsize=(10, 4.2), dpi=150)
 
-    x = fc.index
+    x = fc.index.tz_convert("Europe/Berlin")
     ax.fill_between(x, fc["p10"], fc["p90"],
                     color=PREDICTION_FILL, alpha=0.18, linewidth=0)
     ax.plot(x, fc["p10"], color=PREDICTION, linewidth=0.5, linestyle=":")
@@ -84,7 +84,7 @@ def main() -> None:
         f"issued {today.isoformat()} 12:00 Berlin"
     )
     ax.set_title(title, color=TEXT, fontsize=11, loc="left", pad=12)
-    ax.set_xlabel("Time (UTC)")
+    ax.set_xlabel("German time")
     ax.set_ylabel("Day-ahead price (€/MWh)")
     ax.legend(facecolor=BG, edgecolor=GRID, labelcolor=TEXT_70,
               loc="upper left", fontsize=9)
