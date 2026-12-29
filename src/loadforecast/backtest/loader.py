@@ -22,7 +22,7 @@ def load_smard_15min(path: str | Path = "smard_merged_15min.parquet") -> pd.Data
 
 def issue_time_for(delivery_date: date) -> pd.Timestamp:
     """Forecast issue time = D-1 12:00 Europe/Berlin, returned as UTC."""
-    d_minus_1 = pd.Timestamp(delivery_date, tz=BERLIN) - pd.Timedelta(days=1)
+    d_minus_1 = pd.Timestamp(delivery_date, tz=BERLIN) - pd.DateOffset(days=1)
     issue_local = d_minus_1.replace(hour=GATE_HOUR_LOCAL, minute=0, second=0, microsecond=0)
     return issue_local.tz_convert("UTC")
 

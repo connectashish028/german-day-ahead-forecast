@@ -41,7 +41,7 @@ def _sample_weight(issue_time, federal_holidays) -> float:
     down-weighted to avoid spike domination), 3× for federal holidays
     and Sundays (the rare regime that blew up on May 1, 2026)."""
     delivery_local = (issue_time.tz_convert("Europe/Berlin").normalize()
-                       + pd.Timedelta(days=1))
+                       + pd.DateOffset(days=1))
     w = 1.0
     if delivery_local.year in (2022, 2023):
         w *= WEIGHT_OLD_YEARS
