@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -90,11 +91,11 @@ def test_price_forecast_known_good_date(client):
     body = r.json()
 
     assert body["delivery_date"] == "2026-04-15"
-    assert body["model"] == "PriceCast — XGBoost v1"
+    assert body["model"] == "PriceCast — XGBoost v2"
     assert body["unit"] == "EUR/MWh"
     assert body["n_steps"] == 96
     assert len(body["horizons"]) == 96
-    assert "degraded_mode" in body
+    assert body["degraded_mode"] is False
 
     # Quantile sanity. Pinball-loss heads can occasionally cross by a
     # rounding hair; allow a tiny rate.
@@ -108,6 +109,17 @@ def test_price_forecast_known_good_date(client):
     # roughly [-200, +400]; we widen the bounds to absorb rare extremes.
     for h in body["horizons"]:
         assert -1000 < h["p50"] < 1500, f"implausible p50: {h}"
+
+
+def test_price_forecast_is_degraded_without_the_day_before_price(client, monkeypatch):
+    from loadforecast.serve import api
+
+    df = api._state["df"].copy()
+    df.loc[pd.Timestamp("2026-04-14 23:45", tz="Europe/Berlin"), api.PRICE_COL] = float("nan")
+    monkeypatch.setitem(api._state, "df", df)
+    r = client.post("/forecast/price", json={"delivery_date": "2026-04-15"})
+    assert r.status_code == 200, r.text
+    assert r.json()["degraded_mode"] is True
 
 
 def test_price_forecast_rejects_future_beyond_data(client):

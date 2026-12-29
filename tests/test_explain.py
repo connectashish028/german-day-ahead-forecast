@@ -15,7 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 PARQUET = ROOT / "smard_merged_15min.parquet"
 LOAD_CKPT = ROOT / "model_checkpoints" / "xgboost_load_v1"
-PRICE_CKPT = ROOT / "model_checkpoints" / "xgboost_price_v1"
+PRICE_CKPT = ROOT / "model_checkpoints" / "xgboost_price_v2"
 
 COVERED_DAY = date(2026, 3, 15)
 
@@ -61,4 +61,5 @@ def test_humanize_known_features() -> None:
     from loadforecast.models.explain import humanize_feature
     assert humanize_feature("tso_residual_err__lag_192qh") == "TSO forecast error (2 days ago)"
     assert humanize_feature("price_austria__lag_672qh") == "Austria price (1 week ago)"
-    assert humanize_feature("vre_to_load_ratio") == "Wind + solar as a share of load"
+    assert humanize_feature("de_price__lag_96qh") == "German price (1 day ago)"
+    assert humanize_feature("weather__wind_speed_100m") == "Forecast wind speed at 100 m"

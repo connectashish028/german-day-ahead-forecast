@@ -24,7 +24,7 @@ DEFAULT_WEATHER_DIR = Path("model_checkpoints/lstm_weather_v1")
 DEFAULT_QUANTILE_DIR = Path("model_checkpoints/lstm_quantile_v1")
 DEFAULT_PRICE_QUANTILE_DIR = Path("model_checkpoints/price_quantile_v4")
 DEFAULT_XGB_LOAD_DIR = Path("model_checkpoints/xgboost_load_v1")
-DEFAULT_XGB_PRICE_DIR = Path("model_checkpoints/xgboost_price_v1")
+DEFAULT_XGB_PRICE_DIR = Path("model_checkpoints/xgboost_price_v2")
 XGB_QUANTILES = (0.10, 0.50, 0.90)
 _XGB_CACHE: dict[str, dict] = {}
 _CONFORMAL_CACHE: dict[str, object] = {}
@@ -395,11 +395,10 @@ def xgboost_price_predict_full(
     replacement). Returns a (96, 3) DataFrame with columns p10/p50/p90
     in EUR/MWh, indexed by tz-aware delivery timestamps.
 
-    Trained on the same 50-feature set as the LSTM v4 (47 from
-    features.build + 3 engineered VRE features). Architecture chosen
-    on the basis of the LSTM-vs-XGBoost ablation: XGBoost wins by
-    25 % average MAE and +1.9 pp dispatch P&L. See
-    `scripts/compare_lstm_vs_xgboost_price.py`.
+    Uses `price_features`: only inputs that are public before the auction.
+    Returns an all-NaN frame when more than half of a weather input is
+    missing for the delivery day: without weather, the error is higher
+    than that of "same price as the day before".
 
     If `apply_conformal=True` (default) and the model dir contains a
     `conformal.json`, the P10/P90 band is widened by the calibrated
@@ -407,26 +406,15 @@ def xgboost_price_predict_full(
     target. P50 is untouched (so dispatch P&L is unchanged). Pass
     `False` to get the raw bands (used to A/B the calibration).
     """
-    from ..features.build import build_target_day_features
+    from ..features.build import WEATHER, price_features
 
-    PRICE_VRE_FC_COL = "fc_gen__photovoltaics_and_wind"
+    features = price_features(df, issue_time)
+    if features[list(WEATHER)].isna().mean().max() > 0.5:
+        out = pd.DataFrame(np.nan, index=features.index, columns=["p10", "p50", "p90"])
+        out.index.name = "target_ts"
+        return out
 
     models = _load_xgb(Path(model_dir))
-    features = build_target_day_features(df, issue_time)
-
-    # Add the 3 engineered VRE features that were present at training time.
-    vre_fc = features["tso_vre_fc"]
-    features["tso_vre_fc_present"] = (~vre_fc.isna()).astype(np.float32)
-    features["tso_vre_fc"] = vre_fc.fillna(0.0)
-    load_fc = features["tso_load_fc"]
-    safe_load = load_fc.where(load_fc > 0, 1.0)
-    features["vre_to_load_ratio"] = (features["tso_vre_fc"] / safe_load).astype(np.float32)
-    ref_window = df[PRICE_VRE_FC_COL].loc[
-        issue_time - pd.Timedelta(days=90): issue_time
-    ].dropna()
-    q90 = float(ref_window.quantile(0.90)) if len(ref_window) > 100 else 1.0
-    features["vre_percentile"] = (features["tso_vre_fc"] / max(q90, 1.0)).astype(np.float32)
-
     X = features.to_numpy(dtype=np.float32)
     preds = np.stack([models[q].predict(X) for q in XGB_QUANTILES], axis=1)
     # Sort per row so p10 <= p50 <= p90 — see comment in xgboost_load_predict_full.

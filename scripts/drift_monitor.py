@@ -20,6 +20,7 @@ observability layer — nothing breaks if drift fires.
 from __future__ import annotations
 
 import datetime as dt
+import json
 from datetime import date, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -33,16 +34,16 @@ from loadforecast.features.build import build_target_day_features
 from loadforecast.models.predict import (
     lstm_quantile_predict_full,
     price_quantile_predict_full,
+    xgboost_price_predict_full,
 )
 
 PARQUET = "smard_merged_15min.parquet"
 ACTUAL_LOAD = "actual_cons__grid_load"
 PRICE_COL = "price__germany_luxembourg"
-VRE_FC_COL = "fc_gen__photovoltaics_and_wind"
 TSO_FC = "fc_cons__grid_load"
 LOG_CSV = Path("backtest_results/drift_log.csv")
+DAYS_JSON = Path("docs/data/days.json")
 XGB_LOAD_DIR = Path("model_checkpoints/xgboost_load_v1")
-XGB_PRICE_DIR = Path("model_checkpoints/xgboost_price_v1")
 QUANTILES = (0.10, 0.50, 0.90)
 
 
@@ -57,22 +58,6 @@ def _load_xgb(model_dir: Path):
     return models
 
 
-def _add_engineered_vre(features, df, issue_time):
-    out = features.copy()
-    vre_fc = out["tso_vre_fc"]
-    out["tso_vre_fc_present"] = (~vre_fc.isna()).astype(np.float32)
-    out["tso_vre_fc"] = vre_fc.fillna(0.0)
-    load_fc = out["tso_load_fc"]
-    safe_load = load_fc.where(load_fc > 0, 1.0)
-    out["vre_to_load_ratio"] = (out["tso_vre_fc"] / safe_load).astype(np.float32)
-    ref_window = df[VRE_FC_COL].loc[
-        issue_time - pd.Timedelta(days=90): issue_time
-    ].dropna()
-    q90 = float(ref_window.quantile(0.90)) if len(ref_window) > 100 else 1.0
-    out["vre_percentile"] = (out["tso_vre_fc"] / max(q90, 1.0)).astype(np.float32)
-    return out
-
-
 def _xgb_predict_load(models, df, issue_time):
     features = build_target_day_features(df, issue_time)
     X = features.to_numpy(dtype=np.float32)
@@ -82,12 +67,6 @@ def _xgb_predict_load(models, df, issue_time):
         return None
     return p50 + tso  # XGBoost predicts residual; add baseline
 
-
-def _xgb_predict_price(models, df, issue_time):
-    features = build_target_day_features(df, issue_time)
-    features = _add_engineered_vre(features, df, issue_time)
-    X = features.to_numpy(dtype=np.float32)
-    return models[0.50].predict(X)  # raw price target
 
 # Historical holdout baselines (the production-MAE numbers in the README).
 LOAD_BASELINE_MAE_MW = 393.0     # 70-day load holdout
@@ -139,9 +118,8 @@ def _compute_day_mae(df: pd.DataFrame, delivery_date: date) -> dict:
         else None
     )
 
-    # XGBoost load + price (architecture-comparison baseline). Wrapped
-    # in try/except — if checkpoints missing or feature builder errors,
-    # we still log the LSTM numbers and drop XGB for that day.
+    # XGBoost load (wrapped in try/except, so an error does not lose the
+    # LSTM numbers) and XGBoost price (the production forecast).
     load_mae_xgb = None
     price_mae_xgb = None
     xgb_load = _load_xgb(XGB_LOAD_DIR)
@@ -153,14 +131,9 @@ def _compute_day_mae(df: pd.DataFrame, delivery_date: date) -> dict:
         except Exception:
             pass
 
-    xgb_price = _load_xgb(XGB_PRICE_DIR)
-    if xgb_price is not None:
-        try:
-            xgb_price_p50 = _xgb_predict_price(xgb_price, df, issue)
-            if not np.isnan(price_actual).any():
-                price_mae_xgb = float(np.abs(price_actual - xgb_price_p50).mean())
-        except Exception:
-            pass
+    price_xgb_p50 = xgboost_price_predict_full(df, issue)["p50"].to_numpy()
+    if not np.isnan(price_xgb_p50).any() and not np.isnan(price_actual).any():
+        price_mae_xgb = float(np.abs(price_actual - price_xgb_p50).mean())
 
     return {
         "load_mae_lstm_mw": load_mae_lstm,
@@ -201,6 +174,25 @@ def _migrate_legacy_columns(log: pd.DataFrame) -> pd.DataFrame:
         if col not in log.columns:
             log[col] = np.nan
     return log
+
+
+def band_coverage(days: dict) -> pd.DataFrame:
+    """Share of actual prices inside the P10-P90 band, per month and per German hour."""
+    rows = []
+    for day, entry in days.items():
+        p10, _, p90, actual, _ = (np.array(v, dtype=float) for v in entry["price"])
+        if not np.isnan([p10, p90, actual]).any():
+            inside = (actual >= p10) & (actual <= p90)
+            rows += [(day[:7], qh // 4, hit) for qh, hit in enumerate(inside)]
+    return pd.DataFrame(rows, columns=["month", "hour", "inside"])
+
+
+def _report_band() -> None:
+    log = band_coverage(json.loads(DAYS_JSON.read_text(encoding="utf-8")))
+    for by in ("month", "hour"):
+        shares = log.groupby(by)["inside"].mean()
+        print(f"  price band by {by} (target 80 %): "
+              + ", ".join(f"{k} {v:.0%}" for k, v in shares.items()))
 
 
 def _report_drift(log: pd.DataFrame) -> None:
@@ -260,6 +252,7 @@ def main() -> None:
     print(f"Wrote {LOG_CSV} ({len(log)} rows)")
 
     _report_drift(log)
+    _report_band()
 
 
 if __name__ == "__main__":

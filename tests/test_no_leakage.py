@@ -146,8 +146,8 @@ def test_no_actual_value_at_or_after_issue_in_features(df, delivery):
 
 @pytest.mark.parametrize("delivery", SAMPLE_DATES[:3])
 def test_no_post_minus12h_price_leakage(df, delivery):
-    """Day-ahead prices for D-1 (issue date) clear at D-1 ~12:45, AFTER issue
-    time. So no feature may depend on prices at timestamp >= issue - 12h.
+    """The base features use no price of D-1 or later, so none at timestamp
+    >= issue - 12h. `price_features` adds the D-1 price (auction on D-2).
     """
     issue = issue_time_for(delivery)
     cutoff = issue - pd.Timedelta(hours=12)

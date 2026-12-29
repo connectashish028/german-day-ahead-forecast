@@ -10,7 +10,9 @@ column convention is consistent:
     actual_cons__*     — measured consumption, ground truth.
     actual_gen__*      — measured generation by source.
     fc_cons__*         — TSO day-ahead consumption forecast (published ~D-1 10:00 CET).
-    fc_gen__*          — TSO day-ahead generation forecast (published ~D-1 10:00 CET).
+                         Exception: fc_cons__residual_load reaches SMARD at about 18:00.
+    fc_gen__*          — TSO day-ahead generation forecast (reaches SMARD at about 18:00 on
+                         D-1, after the issue time; `price_features` leaves it out).
     price__*           — exchange day-ahead clearing prices (published ~D-1 12:45 CET).
     weather__*         — Open-Meteo NWP forecast at issue time. By construction
                          (the `historical-forecast` API returns the most recent
@@ -24,8 +26,8 @@ Availability semantics — a column's value at row timestamp `ts` is "available
 at issue time T" iff:
 
     ACTUAL_*       :  ts < T                   (no future actuals, ever)
-    FC_*           :  ts < T + 36h             (TSO publishes the full day-D
-                                                series before T; the +36h cap
+    FC_*           :  ts < T + 36h             (The full day-D load forecast
+                                                is public before T; the +36h cap
                                                 is a defensive belt-and-braces
                                                 covering D 00:00 -> D+1 00:00
                                                 Berlin local in any timezone.)

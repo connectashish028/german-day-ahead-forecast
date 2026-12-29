@@ -29,12 +29,21 @@ NEIGHBOUR_PRICES = (
     "price__switzerland",
 )
 
-# NOTE: D-1 (lag 1d) lookups are only half-available at issue time D-1 12:00 —
+# Forecasts for the delivery day that SMARD gets at about 18:00 on D-1, after the auction.
+AFTER_AUCTION_FEATURES = ["tso_residual_fc", "tso_vre_fc", "tso_residual_share"]
+WEATHER = (
+    "weather__shortwave_radiation",
+    "weather__wind_speed_100m",
+    "weather__temperature_2m",
+    "weather__cloud_cover",
+)
+
+# NOTE: D-1 (lag 1d) actual values are only half-available at issue time D-1 12:00 —
 # the second-half of D-1 (12:00 onwards in Berlin local) is post-issue.
 # Standard practice: use the most-recent fully-available day instead (D-2),
 # plus weekly seasonal lags.
 LAG_DAYS_LOAD = (2.0, 7.0, 14.0)
-LAG_DAYS_PRICE = (2.0, 7.0)  # day-ahead prices for D-1 are not yet known at issue time
+LAG_DAYS_PRICE = (2.0, 7.0)  # price_features adds D-1: its auction was on D-2
 ROLLING_WINDOWS_DAYS = (1.0, 7.0)
 
 
@@ -53,7 +62,7 @@ def build_target_day_features(df: pd.DataFrame, issue_time: pd.Timestamp) -> pd.
       - Lag features on actual load and residual: D-1 lags use the most recent
         full day available before issue_time.
       - Rolling stats on actual load: 1d / 7d windows ending before issue_time.
-      - Day-ahead price lags: D-2 and D-7 (D-1 not yet known).
+      - Day-ahead price lags: D-2 and D-7.
     """
     target_idx = _delivery_target_index(issue_time)
 
@@ -131,6 +140,20 @@ def build_target_day_features(df: pd.DataFrame, issue_time: pd.Timestamp) -> pd.
     return out
 
 
+def price_features(df: pd.DataFrame, issue_time: pd.Timestamp) -> pd.DataFrame:
+    """Return the features of the price model, all public before the auction.
+
+    The German D-1 price falls back to D-2 where it is missing.
+    """
+    out = build_target_day_features(df, issue_time).drop(columns=AFTER_AUCTION_FEATURES)
+    masked = usable_columns(df, issue_time, include=(DE_PRICE, *WEATHER))
+    day_before = lag_at(masked[DE_PRICE], out.index, 1.0)
+    out["de_price__lag_96qh"] = day_before.fillna(out["de_price__lag_192qh"])
+    for col in WEATHER:
+        out[col] = masked[col].reindex(out.index)
+    return out
+
+
 def target_residual(df: pd.DataFrame, issue_time: pd.Timestamp) -> pd.Series:
     """The training target: `actual_load - TSO_forecast` over the 96 delivery-day QHs.
 
@@ -142,4 +165,4 @@ def target_residual(df: pd.DataFrame, issue_time: pd.Timestamp) -> pd.Series:
     return (df[ACTUAL_LOAD] - df[TSO_LOAD_FC]).reindex(target_idx).rename("y_residual")
 
 
-__all__ = ["build_target_day_features", "target_residual"]
+__all__ = ["WEATHER", "build_target_day_features", "price_features", "target_residual"]
