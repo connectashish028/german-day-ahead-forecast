@@ -103,6 +103,8 @@ jobs:
             exit 0
           fi
           git commit -m "Daily refresh: $(date -u +%Y-%m-%d)"
+          # main can move during the run, for example when a PR is merged.
+          git pull --rebase --autostash origin main
           git push
 
       - name: Check that the committed data give a forecast
