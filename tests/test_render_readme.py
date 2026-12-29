@@ -107,37 +107,43 @@ def test_missing_actual_values_are_null_and_not_zero():
     assert out["2026-05-19"]["load"][3][-1] is None
 
 
+@pytest.mark.parametrize("name", ["load", "price"])
+def test_stored_scores_match_the_stored_values(stored, name):
+    """docs/index.html shows these scores and does not calculate its own."""
+    scores = {d: e["score"][name] for d, e in stored.items() if e["score"][name]}
+    expected = rr.score(stored, name)
+    assert list(scores) == list(expected.index)
+    np.testing.assert_allclose(list(scores.values()), expected, atol=0.0006)
+
+
 def test_readme_numbers_match_the_data(stored):
     """The README states a fixed period. The source can still revise values, so 1 point is allowed."""
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     period = {d: e for d, e in stored.items() if d <= "2026-12-27"}
-    stated = [int(n) for n in re.findall(r"\*\*(\d+) % lower\*\*", text)]
-    held = [int(n) for n in re.search(r"it held (\d+) % for load and (\d+) % for price", text).groups()]
+    stated = [int(n) * (1 if word == "higher" else -1)
+              for n, word in re.findall(r"\*\*(\d+) % (lower|higher)\*\*", text)]
+    held = [int(n) for n in re.search(r"\*\*(\d+) %\*\* load, \*\*(\d+) %\*\* price", text).groups()]
     for name, change, inside in zip(("load", "price"), stated, held, strict=True):
         errors = rr.score(period, name)
-        assert 100 * (1 - errors["model"].mean() / errors["baseline"].mean()) == pytest.approx(change, abs=1)
+        assert 100 * (errors["model"].mean() / errors["baseline"].mean() - 1) == pytest.approx(change, abs=1)
         p10, _, p90, actual, _ = (np.concatenate([period[d][name][i] for d in errors.index]) for i in range(5))
         assert 100 * ((actual >= p10) & (actual <= p90)).mean() == pytest.approx(inside, abs=1)
 
 
-def test_readme_test_results_match_the_backtest_files():
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
-    load = pd.read_csv(ROOT / "backtest_results/lstm_vs_xgboost_load.csv")
-    # 29 March 2026 is in the price and battery files twice, the second time as 30 March.
-    price = pd.read_csv(ROOT / "backtest_results/xgboost_price_holdout.csv").drop_duplicates("target_ts")
-    battery = pd.read_csv(ROOT / "backtest_results/xgboost_battery_pnl_daily.csv")
-    battery = battery[battery["issue_date"] != "2026-03-30"]
+def test_forecast_gets_no_input_from_after_the_auction():
+    seen = []
 
-    def lower(actual, model, base):
-        return round(100 * (1 - (actual - model).abs().mean() / (actual - base).abs().mean()))
+    def predict(df, issue):
+        seen.append(df)
+        return pd.DataFrame(1.0, index=rr.target_index_for(date(2026, 5, 18)), columns=["p10", "p50", "p90"])
 
-    late = load[load["issue_date"] >= "2025-07-01"]
-    assert f"{lower(load.y_true, load.xgb_p50, load.y_tso)} % lower, {load.issue_date.nunique()} sampled days" in text
-    assert f"the result is {lower(late.y_true, late.xgb_p50, late.y_tso)} % lower error" in text
-    assert f"{lower(price.y_true, price.p50, price.naive_1d)} % lower, {price.issue_date.nunique()} days" in text
-    share = 100 * battery.model_p50_pnl.sum() / battery.oracle_pnl.sum()
-    assert f"**{share:.0f} %** of the best possible" in text
-    assert f"{len(battery)} test days" in text
+    frame = _frame().assign(fc_gen__photovoltaics_and_wind=1.0, fc_cons__residual_load=1.0)
+    rr.update_days({}, frame, date(2026, 5, 17), {"load": (*rr.SERIES["load"][:2], predict, *rr.SERIES["load"][3:])})
+    start = pd.Timestamp("2026-05-18", tz="Europe/Berlin")
+    late = seen[0][rr.AFTER_AUCTION]
+    assert late.loc[start:].isna().all(axis=None)
+    assert late.loc[: start - pd.Timedelta("15min")].notna().all(axis=None)
+    assert seen[0].loc[start:, "fc_cons__grid_load"].notna().all()
 
 
 def test_the_daily_job_runs_the_script_and_commits_its_files():

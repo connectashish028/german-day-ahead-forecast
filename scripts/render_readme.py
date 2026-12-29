@@ -3,7 +3,8 @@
 Outputs:
 - docs/data/days.json: per delivery day, the forecast band, the actual values
   and the baseline, in GW (load) and EUR/MWh (price), 96 quarter hours from
-  00:00 German time.
+  00:00 German time. `score` holds the average error of the model and the
+  baseline, or null. docs/index.html, the interactive page, reads this file.
 - docs/images/latest-{light,dark}.svg: the latest day with all actual values.
 - docs/images/record-{light,dark}.svg: average error per month, model and baseline.
 
@@ -28,6 +29,8 @@ BERLIN = "Europe/Berlin"
 START = date(2026, 5, 18)  # the week the production models went live (commit of 19 May 2026)
 CONTEXT = pd.Timedelta(days=120)  # longest look-back of a feature is 90 days
 GW = 4 / 1000  # MWh per quarter hour -> GW
+# SMARD gets these at about 18:00 on the day before delivery, after the auction at 12:00.
+AFTER_AUCTION = ["fc_gen__photovoltaics_and_wind", "fc_cons__residual_load"]
 MAX_LOAD_GW = 120  # German load stays below about 85 GW; a higher value is a source fault
 
 # Per series: unit factor, decimals, forecast, actual column, baseline column, baseline shift.
@@ -49,10 +52,18 @@ def _values(series, factor: float, decimals: int) -> list[float | None]:
     return [None if not np.isfinite(v) else round(float(v) * factor, decimals) for v in series]
 
 
+def before_auction(df: pd.DataFrame, delivery_start: pd.Timestamp) -> pd.DataFrame:
+    """Return `df` without the forecasts for the delivery day that appear after the auction."""
+    out = df.copy()
+    out.loc[delivery_start:, [c for c in AFTER_AUCTION if c in out]] = np.nan
+    return out
+
+
 def update_days(days: dict, df: pd.DataFrame, today: date, series: dict = SERIES) -> dict:
     """Return `days` from START to tomorrow.
 
-    A forecast is final once its day is over: a later model may have seen that day in training.
+    A forecast uses only inputs that are public before the auction, at any run time.
+    It is final once its day is over: a later model may have seen that day in training.
     Actual values and baselines always come from `df`, because the source revises them.
     """
     out = {}
@@ -68,7 +79,7 @@ def update_days(days: dict, df: pd.DataFrame, today: date, series: dict = SERIES
             band = days.get(str(day), {}).get(name, [])[:3]
             if day >= today - timedelta(days=1) or not band or None in band[1]:
                 try:
-                    fc = predict(df.loc[issue - CONTEXT: index[-1]], issue)
+                    fc = predict(before_auction(df.loc[issue - CONTEXT: index[-1]], index[0]), issue)
                 except (KeyError, ValueError) as err:
                     print(f"  {day} {name}: no forecast ({err})")
                     fc = pd.DataFrame(np.nan, index=index, columns=["p10", "p50", "p90"])
@@ -179,7 +190,7 @@ def draw_latest(days: dict, c: dict) -> str:
 def draw_record(days: dict, c: dict) -> str:
     """Average error per month, model against baseline, for the last 12 months."""
     parts = [_text(0, 24, "The model’s record, month by month", 20, c["ink"], weight=700),
-             _text(0, 48, "Average error per month, lower is better. Calculated after delivery.", 14, c["muted"])]
+             _text(0, 48, "Average error per month, lower is better. Inputs: only data that is public before the auction.", 14, c["muted"])]
     for x, name, color in ((0, "Model", c["model"]), (80, "Baseline", c["bar"])):
         parts += [f'<rect x="{x}" y="64" width="12" height="12" rx="2" fill="{color}"/>',
                   _text(x + 18, 75, name, 13, c["ink"])]
@@ -217,6 +228,10 @@ def main(root: Path = ROOT, parquet: Path = ROOT / "smard_merged_15min.parquet")
     images = root / "docs/images"
     days = json.loads(data.read_text(encoding="utf-8")) if data.exists() else {}
     days = update_days(days, load_smard_15min(parquet), datetime.now(ZoneInfo(BERLIN)).date())
+
+    errors = {name: score(days, name).round(3) for name in SERIES}
+    for day, entry in days.items():
+        entry["score"] = {n: e.loc[day].tolist() if day in e.index else None for n, e in errors.items()}
 
     for folder in (data.parent, images):
         folder.mkdir(parents=True, exist_ok=True)
