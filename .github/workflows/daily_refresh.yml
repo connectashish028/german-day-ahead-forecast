@@ -69,14 +69,6 @@ jobs:
           fi
           echo "no_new_data=false" >> "$GITHUB_OUTPUT"
 
-      - name: Smoke check — both models produce a valid tomorrow forecast
-        if: steps.refresh.outputs.no_new_data != 'true'
-        run: python scripts/smoke_tomorrow_predict.py
-        continue-on-error: true  # If a publication hasn't landed yet
-                                 # (TSO load forecast, SMARD VRE), the
-                                 # smoke will fail loud — but don't
-                                 # block the parquet commit.
-
       - name: Drift monitor — append yesterday's MAE to the trace
         if: steps.refresh.outputs.no_new_data != 'true'
         run: python scripts/drift_monitor.py
@@ -107,3 +99,10 @@ jobs:
           fi
           git commit -m "Daily refresh: $(date -u +%Y-%m-%d)"
           git push
+
+      - name: Check that the committed data give a forecast
+        # Last, so a red run never blocks new data. Without new rows the
+        # refresh leaves an uncommitted parquet behind: check the committed one.
+        run: |
+          git restore smard_merged_15min.parquet
+          python scripts/smoke_tomorrow_predict.py

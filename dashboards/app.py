@@ -341,7 +341,7 @@ st.markdown(
     """
     <div class="hero-bar">
         <div class="hero-brand">German Day-Ahead Forecasting</div>
-        <div class="hero-badge">Live · refreshes daily 13:00 CET</div>
+        <div class="hero-badge">Live · refreshes daily</div>
     </div>
     """,
     unsafe_allow_html=True,
@@ -467,13 +467,13 @@ if st.session_state.view == "load":
             st.info("**Not yet issued.** Tomorrow is forecast at today 12:00 Berlin. Check back after noon.")
         elif _parquet_is_stale():
             st.info(
-                "**Data refresh pending.** The daily GitHub Action runs at "
-                "09:00 UTC (11:00 CET) — until then the parquet has only "
+                "**Data refresh pending.** The daily GitHub Action can start "
+                "hours late — until it finishes the parquet has only "
                 "yesterday's actuals, so the encoder window for tomorrow "
                 "is incomplete. Reload after the action finishes."
             )
         elif tomorrow > data_max:
-            st.info(f"**Data stale.** Parquet runs through {data_max.isoformat()}. Daily refresh runs at 11:00 CET.")
+            st.info(f"**Data stale.** Parquet runs through {data_max.isoformat()}. The next daily refresh should fix this.")
         else:
             st.warning("Encoder/decoder window has missing values — upstream data gap.")
     else:
@@ -789,13 +789,13 @@ else:  # st.session_state.view == "price"
             st.info("**Not yet issued.** Tomorrow's price forecast publishes at today 12:00 Berlin.")
         elif _parquet_is_stale():
             st.info(
-                "**Data refresh pending.** The daily GitHub Action runs at "
-                "09:00 UTC (11:00 CET) — until then the parquet has only "
+                "**Data refresh pending.** The daily GitHub Action can start "
+                "hours late — until it finishes the parquet has only "
                 "yesterday's actuals, so the encoder window for tomorrow "
                 "is incomplete. Reload after the action finishes."
             )
         elif tomorrow > data_max:
-            st.info(f"**Data stale.** Parquet runs through {data_max.isoformat()}. Daily refresh runs at 11:00 CET.")
+            st.info(f"**Data stale.** Parquet runs through {data_max.isoformat()}. The next daily refresh should fix this.")
         else:
             st.warning("Encoder/decoder window has missing values — upstream data gap.")
     else:
