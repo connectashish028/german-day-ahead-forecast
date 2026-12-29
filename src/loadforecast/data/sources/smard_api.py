@@ -5,8 +5,9 @@ The legacy `smard_client.py` already had filter IDs for total grid load
 wraps those into the unified `fetch(column, start, end)` interface used
 by `refresh.py`.
 
-Use this only for the columns Energy-Charts can't give us *and* whose
-SMARD filter ID we already know. For TSO consumption forecasts, see
+Primary source for the columns Energy-Charts can't give us *and* whose
+SMARD filter ID we already know. Also the fallback source for every column
+with a `smard_fallback` in the schema. For TSO consumption forecasts, see
 `sources/smard_downloadcenter.py` (different SMARD endpoint).
 """
 
@@ -21,8 +22,13 @@ BASE = "https://www.smard.de/app/chart_data"
 TIMEOUT = 30
 
 
-def _fetch_filter(filter_id: int, region: str, start: pd.Timestamp, end: pd.Timestamp) -> pd.Series:
-    """Fetch all chunks for [start, end) of a given filter+region."""
+def _fetch_filter(
+    filter_id: int, region: str, start: pd.Timestamp, end: pd.Timestamp, *, strict: bool = False,
+) -> pd.Series:
+    """Fetch all chunks for [start, end) of a given filter+region.
+
+    A chunk that fails is skipped, or raises if `strict`.
+    """
     idx_url = f"{BASE}/{filter_id}/{region}/index_quarterhour.json"
     r = requests.get(idx_url, timeout=TIMEOUT)
     r.raise_for_status()
@@ -45,6 +51,8 @@ def _fetch_filter(filter_id: int, region: str, start: pd.Timestamp, end: pd.Time
             r.raise_for_status()
             rows.extend(r.json().get("series", []))
         except requests.HTTPError:
+            if strict:
+                raise
             continue
         time.sleep(0.04)
 
@@ -58,6 +66,13 @@ def _fetch_filter(filter_id: int, region: str, start: pd.Timestamp, end: pd.Time
     )
     s = s[~s.index.duplicated(keep="last")].sort_index()
     return s.loc[(s.index >= start) & (s.index < end)]
+
+
+def fetch_fallback(column, start: pd.Timestamp, end: pd.Timestamp) -> pd.Series:
+    """Fetch `column` via its `smard_fallback` filter ID. Strict, because a
+    required column with a missing week must fail instead of passing as fetched."""
+    s = _fetch_filter(column.smard_fallback, "DE-LU", start, end, strict=True)
+    return s.rename(column.name)
 
 
 def fetch(column, start: pd.Timestamp, end: pd.Timestamp) -> pd.Series:

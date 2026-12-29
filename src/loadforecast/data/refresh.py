@@ -76,9 +76,26 @@ def _load_source(source_name: str):
     raise ValueError(f"unknown source {source_name}")
 
 
+def _require_values(s: pd.Series) -> pd.Series:
+    """Providers can answer 200 with nothing in it. Treat that as a failure."""
+    if not s.notna().any():
+        raise RuntimeError("no values returned")
+    return s
+
+
 def fetch_column(column: Column, start: pd.Timestamp, end: pd.Timestamp) -> pd.Series:
-    src = _load_source(column.source)
-    return src.fetch(column, start, end)
+    """Fetch from the column's primary source, then from its SMARD fallback."""
+    try:
+        return _require_values(_load_source(column.source).fetch(column, start, end))
+    except Exception as e:  # noqa: BLE001
+        if column.smard_fallback is None:
+            raise
+        try:
+            s = _require_values(_load_source(SRC_SMARD_API).fetch_fallback(column, start, end))
+        except Exception as e2:  # noqa: BLE001
+            raise RuntimeError(f"{e}; SMARD fallback: {e2}") from e2
+        tqdm.write(f"  ↪ {column.name}  ({column.source}): {e} — used SMARD fallback")
+        return s
 
 
 def _existing_end(parquet_path: Path) -> pd.Timestamp | None:
@@ -173,12 +190,11 @@ def refresh(
     # Combine with existing parquet (preserve cols we didn't fetch this run).
     if parquet_path.exists() and not rebuild:
         existing = pd.read_parquet(parquet_path)
-        # Drop the overlap window from existing, then concatenate.
         keep = existing.loc[existing.index < start]
-        # Add any columns existing has that fresh doesn't (e.g. missing source).
-        for col in existing.columns:
-            if col not in fresh_df.columns:
-                fresh_df[col] = existing[col].reindex(fresh_df.index)
+        # In the overlap window fresh values win, but a missing column or a
+        # NaN never erases a value we already have. Rows after `through` stay.
+        order = [*existing.columns, *(c for c in fresh_df.columns if c not in existing.columns)]
+        fresh_df = fresh_df.combine_first(existing.loc[existing.index >= start])[order]
         merged = pd.concat([keep, fresh_df], axis=0).sort_index()
         merged = merged[~merged.index.duplicated(keep="last")]
     else:

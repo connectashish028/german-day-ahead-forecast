@@ -12,32 +12,49 @@ the load + forecast columns separately.
 from __future__ import annotations
 
 import time
+from functools import lru_cache
 
 import pandas as pd
 import requests
 
 BASE_URL = "https://api.energy-charts.info"
-TIMEOUT = 60
+TIMEOUT = 30
 RETRY_DELAYS = [1.0, 3.0, 8.0]
+# Endpoints that timed out / 5xx'd through every retry in this process. Later
+# calls fail immediately: otherwise an outage costs minutes for each of the 25
+# columns and the daily job hits its 20-minute limit.
+_DOWN: set[str] = set()
 
 
 def _request(path: str, params: dict) -> dict:
-    """GET with simple exponential-backoff retry on 429/5xx."""
+    """GET with simple exponential-backoff retry on 429/5xx.
+
+    An endpoint that stays unreachable goes into `_DOWN`. A 429 does not: it
+    limits this request, not the endpoint.
+    """
+    if path in _DOWN:
+        raise RuntimeError(f"energy-charts {path} skipped: endpoint is down")
     last_err = None
     for delay in [0, *RETRY_DELAYS]:
         if delay:
             time.sleep(delay)
+        rate_limited = False
         try:
             r = requests.get(f"{BASE_URL}/{path}", params=params, timeout=TIMEOUT)
             if r.status_code == 200:
                 return r.json()
             if r.status_code in (429, 500, 502, 503, 504):
                 last_err = f"HTTP {r.status_code}"
+                rate_limited = r.status_code == 429
                 continue
             r.raise_for_status()
+        except requests.HTTPError as e:  # other 4xx: a bad request, not an outage
+            raise RuntimeError(f"energy-charts {path} failed: {e}") from e
         except requests.RequestException as e:
             last_err = str(e)
             continue
+    if not rate_limited:
+        _DOWN.add(path)
     raise RuntimeError(f"energy-charts {path} failed: {last_err}")
 
 
@@ -71,9 +88,18 @@ def fetch_price(bzn: str, start: pd.Timestamp, end: pd.Timestamp, *, name: str) 
     })
     s = _to_series(payload["unix_seconds"], payload["price"], name)
     s = s.loc[(s.index >= start) & (s.index < end)]
-    # Reindex onto a strict 15-min grid; ffill within each hour (limit=3).
+    # Reindex onto a strict 15-min grid; ffill within each hour only. A plain
+    # ffill(limit=3) would also copy the last published price into the first
+    # 45 minutes of a day whose auction hasn't been published yet.
     grid = pd.date_range(start, end, freq="15min", inclusive="left")
-    return s.reindex(grid).ffill(limit=3).rename(name)
+    return s.reindex(grid).groupby(grid.floor("h")).ffill().rename(name)
+
+
+@lru_cache(maxsize=8)
+def _public_power_payload(start_date: str, end_date: str) -> dict:
+    """One response carries every production type, so the 11 `actual_gen__*`
+    columns share it instead of spending 11 requests of the rate limit."""
+    return _request("public_power", {"country": "de", "start": start_date, "end": end_date})
 
 
 def fetch_public_power(
@@ -87,11 +113,7 @@ def fetch_public_power(
     with M2 feature values trained on the old data — we convert MW to
     MWh-per-QH by dividing by 4.
     """
-    payload = _request("public_power", {
-        "country": "de",
-        "start": _date_str(start),
-        "end":   _date_str(end),
-    })
+    payload = _public_power_payload(_date_str(start), _date_str(end))
     # `production_types` is a list of dicts: {name, data}
     for pt in payload.get("production_types", []):
         if pt.get("name") == production_type:

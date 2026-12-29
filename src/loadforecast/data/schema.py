@@ -11,6 +11,9 @@ Adding a new column: append a `Column(...)` to `COLUMNS` below.
                     `availability.classify_column` for leakage rules.
 - `source`          which sources/<file>.py knows how to fetch it.
 - `fetch_kwargs`    source-specific params.
+- `smard_fallback`  optional SMARD chart_data filter ID that carries the same
+                    series. `refresh.fetch_column` uses it when the primary
+                    source fails, so one provider outage can't block a refresh.
 
 Source priority (most automated → least):
 
@@ -38,21 +41,22 @@ SRC_OPEN_METEO = "open_meteo"
 
 
 # Bidding zones we pull day-ahead prices for, with the zone code suffix.
-PRICE_ZONES: dict[str, dict[str, str]] = {
-    "germany_luxembourg":   {"ec": "DE-LU"},
-    "france":               {"ec": "FR"},
-    "netherlands":          {"ec": "NL"},
-    "austria":              {"ec": "AT"},
-    "belgium":              {"ec": "BE"},
-    "switzerland":          {"ec": "CH"},
-    "czech_republic":       {"ec": "CZ"},
-    "poland":               {"ec": "PL"},
-    "denmark_1":            {"ec": "DK1"},
-    "denmark_2":            {"ec": "DK2"},
-    "norway_2":             {"ec": "NO2"},
-    "sweden_4":             {"ec": "SE4"},
-    "slovenia":             {"ec": "SI"},
-    "hungary":              {"ec": "HU"},
+# `ec` = Energy-Charts bzn, `smard` = SMARD chart_data filter ID (fallback).
+PRICE_ZONES: dict[str, dict[str, str | int]] = {
+    "germany_luxembourg":   {"ec": "DE-LU", "smard": 4169},
+    "france":               {"ec": "FR", "smard": 254},
+    "netherlands":          {"ec": "NL", "smard": 256},
+    "austria":              {"ec": "AT", "smard": 4170},
+    "belgium":              {"ec": "BE", "smard": 4996},
+    "switzerland":          {"ec": "CH", "smard": 259},
+    "czech_republic":       {"ec": "CZ", "smard": 261},
+    "poland":               {"ec": "PL", "smard": 257},
+    "denmark_1":            {"ec": "DK1", "smard": 252},
+    "denmark_2":            {"ec": "DK2", "smard": 253},
+    "norway_2":             {"ec": "NO2", "smard": 4997},
+    "sweden_4":             {"ec": "SE4", "smard": 258},
+    "slovenia":             {"ec": "SI", "smard": 260},
+    "hungary":              {"ec": "HU", "smard": 262},
 }
 
 
@@ -62,6 +66,7 @@ class Column:
     source: str
     description: str
     fetch_kwargs: dict = field(default_factory=dict)
+    smard_fallback: int | None = None
 
 
 def _build_columns() -> list[Column]:
@@ -74,6 +79,7 @@ def _build_columns() -> list[Column]:
             source=SRC_ENERGY_CHARTS,
             description=f"Day-ahead spot price, bidding zone {codes['ec']}, EUR/MWh",
             fetch_kwargs={"endpoint": "price", "bzn": codes["ec"]},
+            smard_fallback=codes["smard"],
         ))
 
     # 2. Actual generation by source — Energy-Charts.
@@ -113,11 +119,12 @@ def _build_columns() -> list[Column]:
     ))
 
     # 4. TSO consumption forecasts via SMARD downloadcenter JSON API.
-    for suffix in ("grid_load", "residual_load"):
+    for suffix, fallback_id in (("grid_load", 411), ("residual_load", 4362)):
         cols.append(Column(
             name=f"fc_cons__{suffix}",
             source=SRC_SMARD_DOWNLOADCENTER,
             description=f"Day-ahead {suffix} forecast (TSO baseline), MW",
+            smard_fallback=fallback_id,
         ))
     # Day-ahead renewable forecast — the dominant price driver. Re-added
     # for the price model after we discovered the load model didn't need
@@ -126,6 +133,7 @@ def _build_columns() -> list[Column]:
         name="fc_gen__photovoltaics_and_wind",
         source=SRC_SMARD_DOWNLOADCENTER,
         description="Day-ahead PV + wind generation forecast, MWh per quarter-hour",
+        smard_fallback=5097,
     ))
 
     # 5. Weather (Open-Meteo NWP, population-weighted across 6 load centres).
