@@ -7,6 +7,7 @@ one live. Also checks the structure and the plain-language renderer.
 """
 from __future__ import annotations
 
+import json
 from datetime import date
 from pathlib import Path
 
@@ -14,7 +15,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PARQUET = ROOT / "smard_merged_15min.parquet"
-LOAD_CKPT = ROOT / "model_checkpoints" / "xgboost_load_v1"
+LOAD_CKPT = ROOT / "model_checkpoints" / "xgboost_load_v2"
 PRICE_CKPT = ROOT / "model_checkpoints" / "xgboost_price_v2"
 
 COVERED_DAY = date(2026, 3, 15)
@@ -55,6 +56,12 @@ def test_shap_is_additive_and_well_formed(df, target) -> None:
     # Plain-language renderer produces a non-empty sentence
     text = plain_language(exp)
     assert isinstance(text, str) and len(text) > 20
+
+
+def test_every_load_input_has_a_label() -> None:
+    from loadforecast.models.explain import humanize_feature
+    columns = json.loads((LOAD_CKPT / "meta.json").read_text())["feature_cols"]
+    assert [c for c in columns if humanize_feature(c) == c] == []
 
 
 def test_humanize_known_features() -> None:

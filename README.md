@@ -24,17 +24,16 @@ Forecasts tomorrow's German power **load** and **price** every day, then scores 
 ## How it works
 
 - Takes public data from SMARD: load, prices, and the grid operators' forecasts of load, wind and solar power.
-- Takes the auction deadline as the cut-off: 12:00 German time on the day before delivery. It uses no load or price from after the cut-off. [A test](tests/test_no_leakage.py) checks this. For the record above, it also uses no wind or solar forecast from after the cut-off.
+- Takes the auction deadline as the cut-off: 12:00 German time on the day before delivery. It uses no load or price from after the cut-off. [A test](tests/test_no_leakage.py) checks this. It also uses no wind or solar forecast that SMARD gets after the cut-off.
 - XGBoost gives a middle value and a P10–P90 band for each quarter hour.
-- The load model predicts the error of the grid operator's forecast. The price model predicts the price itself.
+- The load model predicts the error of the grid operator's forecast, mainly from its errors of the last days and the weather forecast. The price model predicts the price itself.
 - A daily GitHub Action updates the data, scores the last day and redraws the charts.
 
 ## Limits
 
-- The price record up to the end of December 2026 is from an older model. It needed the grid operators' wind and solar forecast, which SMARD gets at about 18:00, six hours after the auction. Without it, the price error was higher than the baseline in every month. The new model does not use it (see "Model results and method").
-- The P10–P90 band is too narrow.
-- The record is calculated after delivery, with only the inputs that are public before the auction. It is not a log of sent forecasts.
-- The app and the images under "Tomorrow's forecast" use the newest data, so the load forecast of an evening run already has the wind and solar forecast.
+- The load and price records up to the end of December 2026 are from older models. They needed the grid operators' wind and solar forecast, which SMARD gets at about 18:00, six hours after the auction. Without it, the price error was higher than the baseline in every month. The new models do not use it (see "Model results and method").
+- The P10–P90 band of the older models is too narrow. In replays, the band of the new load model holds 78 % of the actual values, and 72 % to 88 % in single months.
+- The record is calculated after delivery, with only the inputs that are public before the auction. It is not a log of sent forecasts. Actual values that SMARD corrects later make the load error about 1 % lower than live.
 - Day-ahead market only: no intraday, no balancing energy.
 
 ## More
@@ -50,7 +49,7 @@ Forecasts tomorrow's German power **load** and **price** every day, then scores 
 <details>
 <summary><b>Model results and method</b></summary>
 
-The test results in this section are too good for the auction, except the replay of the new price model. They use the wind, solar and residual load forecasts that SMARD gets in the evening. The same tests with only the inputs from before the auction give:
+The test results in this section are too good for the auction, except the replays of the new load and price models. They use the wind, solar and residual load forecasts that SMARD gets in the evening. The same tests with only the inputs from before the auction give:
 
 | | With the evening forecasts | Before the auction |
 |---|---|---|
@@ -60,7 +59,18 @@ The test results in this section are too good for the auction, except the replay
 
 ### Load
 
-Five versions of the LSTM, each with one more feature group. The lagged TSO error gave the largest step. It is also the most important feature of the production XGBoost model (14.9 % of total feature importance).
+The production model is XGBoost (`xgboost_load_v2`). It predicts the error of the operator's forecast, with only inputs that are public before the auction. A replay on the data as it was stored each day, 178 days from 29 May to 28 December 2026, with a model trained on data up to April 2026:
+
+| | Average error, MWh per quarter hour |
+|---|---|
+| **New model** | **382** (22 % lower than the operator) |
+| Operator's forecast, corrected by its recent average errors | 433 |
+| Model before it (`xgboost_load_v1`) | 482 |
+| Operator's forecast | 488 |
+
+The 95 % interval of the difference from the operator is −151 to −65. Two similar versions of the inputs gave 392 and 411, so read the gain as 16 % to 22 %. The inputs and the type of model were partly compared on the same 178 days, so the real gain can be smaller. Without weather data, the error in the replay was 406.
+
+The results below are from older models. Five versions of the LSTM, each with one more feature group. The lagged TSO error gave the largest step. It is also the most important feature of `xgboost_load_v1` (14.9 % of total feature importance).
 
 | Variant | Improvement vs TSO | Δ vs previous |
 |---|---|---|
@@ -192,7 +202,8 @@ dashboards/  # Streamlit dashboard with LOAD / PRICE views + architecture-justif
 tests/       # pytest — leakage tests, baseline harness, API smoke
 scripts/     # training, refresh, README charts, smoke-check, drift monitor, P&L sim, M10 calibration
 model_checkpoints/
-  xgboost_load_v1/     # load model (production)
+  xgboost_load_v2/     # load model (production)
+  xgboost_load_v1/     # load model before v2 — for the comparison script
   xgboost_price_v2/    # price model (production)
   xgboost_price_v1/    # price model before v2 — for the comparison scripts
   lstm_quantile_v1/    # LSTM load — comparison baseline
@@ -213,7 +224,7 @@ backtest_results/      # holdout CSVs + battery-dispatch P&L + drift_log.csv (li
 | **SMARD downloadcenter** (JSON) | TSO day-ahead load forecast, TSO day-ahead PV+wind forecast | none |
 | [Open-Meteo](https://open-meteo.com/) | NWP (temperature, solar radiation, wind speed at 100 m, cloud cover; population-weighted across 6 German load centres) | none |
 
-The production price model and the LSTM models use the weather data. The production load model does not.
+The production models and the LSTM models use the weather data.
 
 Code: MIT. Data: CC BY 4.0.
 

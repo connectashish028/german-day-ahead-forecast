@@ -397,14 +397,17 @@ if st.session_state.view == "load":
         f'<p style="color: rgba(255,255,255,0.5); font-family: \'JetBrains Mono\', monospace; '
         f'font-size: 0.8rem; letter-spacing: 0.1em; text-transform: uppercase; '
         f'margin-top: 0.25rem;">Backtest 2025-01 → 2026-04 · n = 70 days · '
-        f'data through {data_max.isoformat()} · model: LoadCast — XGBoost v1</p>',
+        f'data through {data_max.isoformat()} · model: LoadCast — XGBoost v2</p>',
         unsafe_allow_html=True,
     )
     st.markdown(
         "German TSOs publish a day-ahead load forecast every afternoon — "
         "the anchor every utility and balancing party uses. This model "
         "corrects it using weather, calendar, and recent TSO error "
-        "patterns. **Cuts mean error by 21 % across the 70-day holdout.**"
+        "patterns. In a replay of 178 days (29 May to 28 December 2026) with only "
+        "the data of each day, its mean error was **22 % lower** than the TSO's.\n\n"
+        "The numbers and backtest charts below are from the previous model on 70 days. "
+        "It also used wind, solar and residual load forecasts that appear after the auction."
     )
 
     # --- Headline stats grid (load) -------------------------------------
@@ -414,7 +417,7 @@ if st.session_state.view == "load":
             <div class="stat-cell">
                 <div class="stat-label">Avg error reduction
                     <span class="info-tip">ⓘ<span class="info-tip-content">
-                        Skill score <code>1 − MAE_model / MAE_TSO</code>. Zero = ties the baseline, one = perfect. XGBoost production model.
+                        Skill score <code>1 − MAE_model / MAE_TSO</code>. Zero = ties the baseline, one = perfect. Previous XGBoost model.
                     </span></span>
                 </div>
                 <div class="stat-value">21.0<span class="stat-unit">%</span></div>
@@ -422,7 +425,7 @@ if st.session_state.view == "load":
             <div class="stat-cell">
                 <div class="stat-label">Mean error
                     <span class="info-tip">ⓘ<span class="info-tip-content">
-                        Mean absolute load forecast error in MWh per quarter-hour, XGBoost production model on the 70-day holdout.
+                        Mean absolute load forecast error in MWh per quarter-hour, previous XGBoost model on the 70-day holdout.
                     </span></span>
                 </div>
                 <div class="stat-value">389<span class="stat-unit">MW</span></div>
@@ -438,7 +441,7 @@ if st.session_state.view == "load":
             <div class="stat-cell">
                 <div class="stat-label">80 % band hit rate
                     <span class="info-tip">ⓘ<span class="info-tip-content">
-                        Fraction of quarter-hours where the realised load lands inside the model's P10–P90 interval. Target 80 %. XGBoost's bands are slightly under-calibrated vs the LSTM's 78.3 %. Split-conformal calibration is now applied to the price bands (≈71 %→81 % forward coverage); the load bands are the next candidate.
+                        Fraction of quarter-hours where the realised load lands inside the model's P10–P90 interval. Target 80 %. The previous model's band was too narrow. The bands of the current load and price models are widened with recent days (split-conformal calibration).
                     </span></span>
                 </div>
                 <div class="stat-value">70.0<span class="stat-unit">%</span></div>
@@ -1226,9 +1229,9 @@ st.markdown(
     """
     - **Target:** German grid load + day-ahead spot price, 15-min resolution, 96 steps per delivery day.
     - **Issue time:** D-1 12:00 Berlin (EPEX day-ahead gate). Leakage tested by scrambling all post-issue values and asserting feature parity.
-    - **Load model:** predicts the TSO error (`actual − TSO_forecast`), adds the correction. Calendar + climatology already in the TSO baseline; the model learns the systematic remainder.
+    - **Load model:** predicts the TSO error (`actual − TSO_forecast`), adds the correction. Main inputs: the TSO's errors of the last 24 hours and 7 days, load and price lags, and 4 weather forecasts, all public before the auction. The P10/P90 band is **split-conformal calibrated**.
     - **Price model:** raw price target (no public baseline exists for it). Features: load forecast, lags, prices of the day before and 4 weather forecasts, all public before the auction. Without weather there is no forecast. The P10/P90 bands are **split-conformal calibrated** on a recent trailing window (P50 untouched) (target: 80 %). Single months and hours can be lower.
-    - **Architecture:** XGBoost quantile regressors, one model per quantile, native `reg:quantileerror`. **47 features for load, 49 for price**. Comparison baseline retained: seq2seq LSTM(64) encoder/decoder + pinball loss, ~36 k parameters per model — see Architecture justification panel above.
+    - **Architecture:** XGBoost quantile regressors, one model per quantile, native `reg:quantileerror`. **58 features for load, 49 for price**. Comparison baseline retained: seq2seq LSTM(64) encoder/decoder + pinball loss, ~36 k parameters per model — see Architecture justification panel above.
     - **Skill score:** `1 − MAE_model / MAE_baseline`. Zero = ties, one = perfect.
     """
 )

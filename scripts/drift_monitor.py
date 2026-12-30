@@ -27,45 +27,20 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
-import xgboost as xgb
 
 from loadforecast.backtest import issue_time_for, load_smard_15min
-from loadforecast.features.build import build_target_day_features
 from loadforecast.models.predict import (
     lstm_quantile_predict_full,
     price_quantile_predict_full,
+    xgboost_load_predict_full,
     xgboost_price_predict_full,
 )
 
 PARQUET = "smard_merged_15min.parquet"
 ACTUAL_LOAD = "actual_cons__grid_load"
 PRICE_COL = "price__germany_luxembourg"
-TSO_FC = "fc_cons__grid_load"
 LOG_CSV = Path("backtest_results/drift_log.csv")
 DAYS_JSON = Path("docs/data/days.json")
-XGB_LOAD_DIR = Path("model_checkpoints/xgboost_load_v1")
-QUANTILES = (0.10, 0.50, 0.90)
-
-
-def _load_xgb(model_dir: Path):
-    if not model_dir.exists():
-        return None
-    models = {}
-    for q in QUANTILES:
-        reg = xgb.XGBRegressor()
-        reg.load_model(model_dir / f"xgb_q{int(q*100):02d}.json")
-        models[q] = reg
-    return models
-
-
-def _xgb_predict_load(models, df, issue_time):
-    features = build_target_day_features(df, issue_time)
-    X = features.to_numpy(dtype=np.float32)
-    p50 = models[0.50].predict(X)
-    tso = df[TSO_FC].reindex(features.index).to_numpy()
-    if np.isnan(tso).any():
-        return None
-    return p50 + tso  # XGBoost predicts residual; add baseline
 
 
 # Historical holdout baselines (the production-MAE numbers in the README).
@@ -118,18 +93,12 @@ def _compute_day_mae(df: pd.DataFrame, delivery_date: date) -> dict:
         else None
     )
 
-    # XGBoost load (wrapped in try/except, so an error does not lose the
-    # LSTM numbers) and XGBoost price (the production forecast).
+    # XGBoost load and price (the production forecasts).
     load_mae_xgb = None
     price_mae_xgb = None
-    xgb_load = _load_xgb(XGB_LOAD_DIR)
-    if xgb_load is not None:
-        try:
-            xgb_load_p50 = _xgb_predict_load(xgb_load, df, issue)
-            if xgb_load_p50 is not None and not np.isnan(load_actual).any():
-                load_mae_xgb = float(np.abs(load_actual - xgb_load_p50).mean())
-        except Exception:
-            pass
+    load_xgb_p50 = xgboost_load_predict_full(df, issue)["p50"].to_numpy()
+    if not np.isnan(load_xgb_p50).any() and not np.isnan(load_actual).any():
+        load_mae_xgb = float(np.abs(load_actual - load_xgb_p50).mean())
 
     price_xgb_p50 = xgboost_price_predict_full(df, issue)["p50"].to_numpy()
     if not np.isnan(price_xgb_p50).any() and not np.isnan(price_actual).any():

@@ -49,7 +49,7 @@ def test_forecast_known_good_date(client):
     body = r.json()
 
     assert body["delivery_date"] == "2025-06-15"
-    assert body["model"] == "LoadCast — XGBoost v1"
+    assert body["model"] == "LoadCast — XGBoost v2"
     assert body["n_steps"] == 96
     assert len(body["horizons"]) == 96
 

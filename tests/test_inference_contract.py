@@ -22,7 +22,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PARQUET = ROOT / "smard_merged_15min.parquet"
-LOAD_CKPT = ROOT / "model_checkpoints" / "xgboost_load_v1"
+LOAD_CKPT = ROOT / "model_checkpoints" / "xgboost_load_v2"
 PRICE_CKPT = ROOT / "model_checkpoints" / "xgboost_price_v2"
 
 # A delivery day comfortably inside the committed parquet's range, with

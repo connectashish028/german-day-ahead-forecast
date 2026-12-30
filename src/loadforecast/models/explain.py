@@ -24,15 +24,24 @@ import numpy as np
 import pandas as pd
 import xgboost as xgb
 
-from ..features.build import build_target_day_features, price_features
+from ..features.build import load_features, price_features
 
-DEFAULT_XGB_LOAD_DIR = Path("model_checkpoints/xgboost_load_v1")
+DEFAULT_XGB_LOAD_DIR = Path("model_checkpoints/xgboost_load_v2")
 DEFAULT_XGB_PRICE_DIR = Path("model_checkpoints/xgboost_price_v2")
 
 # Human-readable labels for the features a non-technical stakeholder would see.
 # Anything not listed falls back to a pattern-based humaniser below.
 _LABELS: dict[str, str] = {
     "tso_load_fc": "TSO load forecast",
+    "tso_err_last_24h": "TSO forecast error (last 24 hours)",
+    "tso_err_last_7d": "TSO forecast error (last 7 days)",
+    "tso_err_week_same_time": "TSO forecast error at this time of day (last week)",
+    "tso_load_fc_change_1d": "TSO load forecast against the day before",
+    "tso_load_fc_change_7d": "TSO load forecast against a week before",
+    "temperature_change_1d": "Temperature against the day before",
+    "temperature_change_7d": "Temperature against a week before",
+    "solar_change_1d": "Solar radiation against the day before",
+    "solar_change_7d": "Solar radiation against a week before",
     "tso_residual_fc": "TSO residual-load forecast (load − renewables)",
     "tso_vre_fc": "Forecast wind + solar generation",
     "tso_residual_share": "Residual-load share",
@@ -123,7 +132,7 @@ def explain_xgboost_forecast(
     elif target == "load":
         model_dir = Path(model_dir or DEFAULT_XGB_LOAD_DIR)
         unit = "MWh/qh"
-        features = build_target_day_features(df, issue_time)
+        features = load_features(df, issue_time)
     else:
         raise ValueError(f"target must be 'load' or 'price', got {target!r}")
 
