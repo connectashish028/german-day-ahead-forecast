@@ -38,6 +38,8 @@ WEATHER = (
     "weather__cloud_cover",
 )
 
+MAX_LOAD = 30_000  # MWh per quarter hour (120 GW); a higher value is a source fault
+
 # NOTE: D-1 (lag 1d) actual values are only half-available at issue time D-1 12:00 —
 # the second-half of D-1 (12:00 onwards in Berlin local) is post-issue.
 # Standard practice: use the most-recent fully-available day instead (D-2),
@@ -154,6 +156,43 @@ def price_features(df: pd.DataFrame, issue_time: pd.Timestamp) -> pd.DataFrame:
     return out
 
 
+def without_faulty_load(df: pd.DataFrame) -> pd.DataFrame:
+    """Return a copy of `df` in which impossible load values are missing."""
+    out = df.copy()
+    for col in (ACTUAL_LOAD, ACTUAL_RESIDUAL):
+        out[col] = out[col].where(out[col] <= MAX_LOAD)
+    return out
+
+
+def load_features(df: pd.DataFrame, issue_time: pd.Timestamp) -> pd.DataFrame:
+    """Return the features of the load model, all public before the auction.
+
+    The recent errors of the operator's forecast use the newest known values, so
+    they stay available when the actual load arrives late.
+    """
+    df = without_faulty_load(df)
+    out = build_target_day_features(df, issue_time).drop(columns=AFTER_AUCTION_FEATURES)
+    masked = usable_columns(df, issue_time, include=(ACTUAL_LOAD, TSO_LOAD_FC, *WEATHER))
+
+    error = masked[ACTUAL_LOAD] - masked[TSO_LOAD_FC]
+    same_time = {days: lag_at(error, out.index, days) for days in range(1, 9)}
+    out["tso_err_last_24h"] = error.dropna().iloc[-96:].mean()
+    out["tso_err_last_7d"] = error.loc[issue_time - pd.Timedelta(days=7):].mean()
+    out["tso_err_week_same_time"] = pd.DataFrame({d: same_time[d] for d in range(2, 9)}).mean(axis=1)
+    out["tso_residual_err__lag_96qh"] = same_time[1].fillna(same_time[2]).fillna(same_time[3])
+
+    for col in WEATHER:
+        out[col] = masked[col].reindex(out.index)
+    for name, col in (
+        ("tso_load_fc", TSO_LOAD_FC),
+        ("temperature", "weather__temperature_2m"),
+        ("solar", "weather__shortwave_radiation"),
+    ):
+        for days in (1, 7):
+            out[f"{name}_change_{days}d"] = masked[col].reindex(out.index) - lag_at(masked[col], out.index, days)
+    return out
+
+
 def target_residual(df: pd.DataFrame, issue_time: pd.Timestamp) -> pd.Series:
     """The training target: `actual_load - TSO_forecast` over the 96 delivery-day QHs.
 
@@ -165,4 +204,11 @@ def target_residual(df: pd.DataFrame, issue_time: pd.Timestamp) -> pd.Series:
     return (df[ACTUAL_LOAD] - df[TSO_LOAD_FC]).reindex(target_idx).rename("y_residual")
 
 
-__all__ = ["WEATHER", "build_target_day_features", "price_features", "target_residual"]
+__all__ = [
+    "WEATHER",
+    "build_target_day_features",
+    "load_features",
+    "price_features",
+    "target_residual",
+    "without_faulty_load",
+]

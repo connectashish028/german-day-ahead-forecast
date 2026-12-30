@@ -171,7 +171,7 @@ def forecast(req: ForecastRequest) -> ForecastResponse:
     return ForecastResponse(
         delivery_date=req.delivery_date,
         issue_time=issue.to_pydatetime(),
-        model="LoadCast — XGBoost v1",
+        model="LoadCast — XGBoost v2",
         n_steps=len(horizons),
         horizons=horizons,
     )

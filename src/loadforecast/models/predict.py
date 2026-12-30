@@ -23,7 +23,7 @@ DEFAULT_ATTENTION_DIR = Path("model_checkpoints/lstm_attention_v1")
 DEFAULT_WEATHER_DIR = Path("model_checkpoints/lstm_weather_v1")
 DEFAULT_QUANTILE_DIR = Path("model_checkpoints/lstm_quantile_v1")
 DEFAULT_PRICE_QUANTILE_DIR = Path("model_checkpoints/price_quantile_v4")
-DEFAULT_XGB_LOAD_DIR = Path("model_checkpoints/xgboost_load_v1")
+DEFAULT_XGB_LOAD_DIR = Path("model_checkpoints/xgboost_load_v2")
 DEFAULT_XGB_PRICE_DIR = Path("model_checkpoints/xgboost_price_v2")
 XGB_QUANTILES = (0.10, 0.50, 0.90)
 _XGB_CACHE: dict[str, dict] = {}
@@ -326,14 +326,14 @@ def xgboost_load_predict_full(
     replacement. Returns a (96, 3) DataFrame with columns p10/p50/p90 in
     MW per quarter-hour, indexed by tz-aware delivery timestamps.
 
-    Architecture chosen on the basis of the LSTM-vs-XGBoost ablation:
-    XGBoost ties LSTM on average MAE and wins on a clean tabular
-    feature set. See `scripts/compare_lstm_vs_xgboost_load.py`.
+    Uses `load_features`: only inputs that are public before the auction.
+    NaN where the operator's forecast is missing. If the model dir has a
+    `conformal.json`, it widens the P10/P90 band; P50 stays the same.
     """
-    from ..features.build import build_target_day_features
+    from ..features.build import load_features
 
     models = _load_xgb(Path(model_dir))
-    features = build_target_day_features(df, issue_time)
+    features = load_features(df, issue_time)
     tso_fc = tso_baseline_predict(df, issue_time)
     target_idx = features.index
 
@@ -345,14 +345,16 @@ def xgboost_load_predict_full(
     # slots; sorting is the standard well-known fix and preserves the
     # quantile-level coverage.
     preds.sort(axis=1)
+    p10, p50, p90 = preds[:, 0], preds[:, 1], preds[:, 2]
+    cal = _load_conformal(Path(model_dir))
+    if cal is not None:
+        from ..conformal import apply as apply_conformal_bands
+
+        p10, p90 = apply_conformal_bands(p10, p90, cal)
     base = tso_fc.to_numpy()
 
     out = pd.DataFrame(
-        {
-            "p10": base + preds[:, 0],
-            "p50": base + preds[:, 1],
-            "p90": base + preds[:, 2],
-        },
+        {"p10": base + p10, "p50": base + p50, "p90": base + p90},
         index=target_idx,
     )
     out.index.name = "target_ts"

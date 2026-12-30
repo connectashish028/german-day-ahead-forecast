@@ -141,7 +141,7 @@ def load_stored(out_dir: Path) -> dict | None:
     return models
 
 
-def update_model(models: dict, meta: dict, X_check, y_check, out_dir: Path) -> bool:
+def update_model(models: dict, meta: dict, X_check, y_check, out_dir: Path, unit: str = "EUR/MWh") -> bool:
     """Store `models` if they beat the stored ones on the check weeks, and fit the band
     of the model that stays. Returns True if the new model was stored."""
     def mae(pred):
@@ -159,13 +159,13 @@ def update_model(models: dict, meta: dict, X_check, y_check, out_dir: Path) -> b
     if better:
         for q, model in models.items():
             model.save_model(out_dir / f"xgb_q{int(q * 100):02d}.json")
-        (out_dir / "meta.json").write_text(json.dumps({**meta, "check_mae_eur_mwh": mae(pred)}, indent=2))
+        (out_dir / "meta.json").write_text(json.dumps({**meta, "check_mae": mae(pred), "unit": unit}, indent=2))
     else:
         pred = stored_pred
     band = {**fit_band(y_check, pred[:, 0], pred[:, 2]), "cal_window": meta["check_window"]}
     (out_dir / "conformal.json").write_text(json.dumps(band, indent=2))
     print(f"Band: {band['cal_coverage_pre']:.0%} of the check values inside before the "
-          f"correction of {band['q_hat']:.1f} EUR/MWh")
+          f"correction of {band['q_hat']:.1f} {unit}")
     return better
 
 
