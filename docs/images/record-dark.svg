@@ -43,46 +43,42 @@
 <rect x="393.2" y="151.4" width="13.0" height="158.6" rx="2" fill="#6e7781"/>
 <text x="392.2" y="328.0" font-size="12" fill="#efefef" text-anchor="middle" font-weight="400">Dec</text>
 <text x="444.0" y="106.0" font-size="14" fill="#efefef" text-anchor="start" font-weight="600">Day-ahead price, EUR/MWh</text>
-<text x="444.0" y="124.0" font-size="12" fill="#a5adb6" text-anchor="start" font-weight="400">Model 16 % higher, 226 days to 1 January 2027</text>
+<text x="444.0" y="124.0" font-size="12" fill="#a5adb6" text-anchor="start" font-weight="400">Model 16 % higher, 227 days to 2 January 2027</text>
 <line x1="480" x2="860" y1="310.0" y2="310.0" stroke="#4b535c"/>
 <text x="472.0" y="314.0" font-size="12" fill="#a5adb6" text-anchor="end" font-weight="400">0</text>
-<line x1="480" x2="860" y1="282.5" y2="282.5" stroke="#2b3138"/>
-<text x="472.0" y="286.5" font-size="12" fill="#a5adb6" text-anchor="end" font-weight="400">10</text>
-<line x1="480" x2="860" y1="255.0" y2="255.0" stroke="#2b3138"/>
-<text x="472.0" y="259.0" font-size="12" fill="#a5adb6" text-anchor="end" font-weight="400">20</text>
+<line x1="480" x2="860" y1="268.8" y2="268.8" stroke="#2b3138"/>
+<text x="472.0" y="272.8" font-size="12" fill="#a5adb6" text-anchor="end" font-weight="400">20</text>
 <line x1="480" x2="860" y1="227.5" y2="227.5" stroke="#2b3138"/>
-<text x="472.0" y="231.5" font-size="12" fill="#a5adb6" text-anchor="end" font-weight="400">30</text>
-<line x1="480" x2="860" y1="200.0" y2="200.0" stroke="#2b3138"/>
-<text x="472.0" y="204.0" font-size="12" fill="#a5adb6" text-anchor="end" font-weight="400">40</text>
-<line x1="480" x2="860" y1="172.5" y2="172.5" stroke="#2b3138"/>
-<text x="472.0" y="176.5" font-size="12" fill="#a5adb6" text-anchor="end" font-weight="400">50</text>
+<text x="472.0" y="231.5" font-size="12" fill="#a5adb6" text-anchor="end" font-weight="400">40</text>
+<line x1="480" x2="860" y1="186.2" y2="186.2" stroke="#2b3138"/>
+<text x="472.0" y="190.2" font-size="12" fill="#a5adb6" text-anchor="end" font-weight="400">60</text>
 <line x1="480" x2="860" y1="145.0" y2="145.0" stroke="#2b3138"/>
-<text x="472.0" y="149.0" font-size="12" fill="#a5adb6" text-anchor="end" font-weight="400">60</text>
-<rect x="487.1" y="200.5" width="13.0" height="109.5" rx="2" fill="#58a3f3"/>
-<rect x="502.1" y="250.2" width="13.0" height="59.8" rx="2" fill="#6e7781"/>
+<text x="472.0" y="149.0" font-size="12" fill="#a5adb6" text-anchor="end" font-weight="400">80</text>
+<rect x="487.1" y="227.9" width="13.0" height="82.1" rx="2" fill="#58a3f3"/>
+<rect x="502.1" y="265.1" width="13.0" height="44.9" rx="2" fill="#6e7781"/>
 <text x="501.1" y="328.0" font-size="12" fill="#efefef" text-anchor="middle" font-weight="400">May</text>
-<rect x="529.3" y="196.9" width="13.0" height="113.1" rx="2" fill="#58a3f3"/>
-<rect x="544.3" y="205.6" width="13.0" height="104.4" rx="2" fill="#6e7781"/>
+<rect x="529.3" y="225.2" width="13.0" height="84.8" rx="2" fill="#58a3f3"/>
+<rect x="544.3" y="231.7" width="13.0" height="78.3" rx="2" fill="#6e7781"/>
 <text x="543.3" y="328.0" font-size="12" fill="#efefef" text-anchor="middle" font-weight="400">Jun</text>
-<rect x="571.6" y="204.2" width="13.0" height="105.8" rx="2" fill="#58a3f3"/>
-<rect x="586.6" y="239.1" width="13.0" height="70.9" rx="2" fill="#6e7781"/>
+<rect x="571.6" y="230.7" width="13.0" height="79.3" rx="2" fill="#58a3f3"/>
+<rect x="586.6" y="256.8" width="13.0" height="53.2" rx="2" fill="#6e7781"/>
 <text x="585.6" y="328.0" font-size="12" fill="#efefef" text-anchor="middle" font-weight="400">Jul</text>
-<rect x="613.8" y="205.2" width="13.0" height="104.8" rx="2" fill="#58a3f3"/>
-<rect x="628.8" y="235.5" width="13.0" height="74.5" rx="2" fill="#6e7781"/>
+<rect x="613.8" y="231.4" width="13.0" height="78.6" rx="2" fill="#58a3f3"/>
+<rect x="628.8" y="254.1" width="13.0" height="55.9" rx="2" fill="#6e7781"/>
 <text x="627.8" y="328.0" font-size="12" fill="#efefef" text-anchor="middle" font-weight="400">Aug</text>
-<rect x="656.0" y="168.8" width="13.0" height="141.2" rx="2" fill="#58a3f3"/>
-<rect x="671.0" y="173.3" width="13.0" height="136.7" rx="2" fill="#6e7781"/>
+<rect x="656.0" y="204.1" width="13.0" height="105.9" rx="2" fill="#58a3f3"/>
+<rect x="671.0" y="207.5" width="13.0" height="102.5" rx="2" fill="#6e7781"/>
 <text x="670.0" y="328.0" font-size="12" fill="#efefef" text-anchor="middle" font-weight="400">Sep</text>
-<rect x="698.2" y="167.8" width="13.0" height="142.2" rx="2" fill="#58a3f3"/>
-<rect x="713.2" y="180.3" width="13.0" height="129.7" rx="2" fill="#6e7781"/>
+<rect x="698.2" y="203.3" width="13.0" height="106.7" rx="2" fill="#58a3f3"/>
+<rect x="713.2" y="212.7" width="13.0" height="97.3" rx="2" fill="#6e7781"/>
 <text x="712.2" y="328.0" font-size="12" fill="#efefef" text-anchor="middle" font-weight="400">Oct</text>
-<rect x="740.4" y="174.6" width="13.0" height="135.4" rx="2" fill="#58a3f3"/>
-<rect x="755.4" y="191.3" width="13.0" height="118.7" rx="2" fill="#6e7781"/>
+<rect x="740.4" y="208.5" width="13.0" height="101.5" rx="2" fill="#58a3f3"/>
+<rect x="755.4" y="221.0" width="13.0" height="89.0" rx="2" fill="#6e7781"/>
 <text x="754.4" y="328.0" font-size="12" fill="#efefef" text-anchor="middle" font-weight="400">Nov</text>
-<rect x="782.7" y="146.0" width="13.0" height="164.0" rx="2" fill="#58a3f3"/>
-<rect x="797.7" y="151.6" width="13.0" height="158.4" rx="2" fill="#6e7781"/>
+<rect x="782.7" y="187.1" width="13.0" height="122.9" rx="2" fill="#58a3f3"/>
+<rect x="797.7" y="191.2" width="13.0" height="118.8" rx="2" fill="#6e7781"/>
 <text x="796.7" y="328.0" font-size="12" fill="#efefef" text-anchor="middle" font-weight="400">Dec</text>
-<rect x="824.9" y="211.6" width="13.0" height="98.4" rx="2" fill="#58a3f3"/>
-<rect x="839.9" y="153.2" width="13.0" height="156.8" rx="2" fill="#6e7781"/>
+<rect x="824.9" y="216.3" width="13.0" height="93.7" rx="2" fill="#58a3f3"/>
+<rect x="839.9" y="173.2" width="13.0" height="136.8" rx="2" fill="#6e7781"/>
 <text x="838.9" y="328.0" font-size="12" fill="#efefef" text-anchor="middle" font-weight="400">Jan</text>
 <text x="0.0" y="350.0" font-size="12" fill="#a5adb6" text-anchor="start" font-weight="400">Not in the load record, because the source holds an impossible value: 25 June 2026.</text></svg>
