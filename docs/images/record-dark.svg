@@ -78,7 +78,7 @@
 <rect x="782.7" y="187.1" width="13.0" height="122.9" rx="2" fill="#58a3f3"/>
 <rect x="797.7" y="191.2" width="13.0" height="118.8" rx="2" fill="#6e7781"/>
 <text x="796.7" y="328.0" font-size="12" fill="#efefef" text-anchor="middle" font-weight="400">Dec</text>
-<rect x="824.9" y="216.3" width="13.0" height="93.7" rx="2" fill="#58a3f3"/>
+<rect x="824.9" y="219.9" width="13.0" height="90.1" rx="2" fill="#58a3f3"/>
 <rect x="839.9" y="173.2" width="13.0" height="136.8" rx="2" fill="#6e7781"/>
 <text x="838.9" y="328.0" font-size="12" fill="#efefef" text-anchor="middle" font-weight="400">Jan</text>
 <text x="0.0" y="350.0" font-size="12" fill="#a5adb6" text-anchor="start" font-weight="400">Not in the load record, because the source holds an impossible value: 25 June 2026.</text></svg>
